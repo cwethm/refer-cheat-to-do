@@ -2,8 +2,8 @@
 
 ## Status
 
-**DRAFT for owner review.** Proposes a change of direction. Until approved, `docs/archive/roadmap.md` and
-the slice contracts remain as they are; nothing here has been built.
+**APPROVED (merged in PR #35).** Records a change of direction. The old roadmap and slice contracts are archived in
+`docs/archive/`. Nothing here has been built yet.
 
 ## Concept
 
@@ -40,6 +40,9 @@ flowchart LR
 
 ## File model
 
+The detailed, authoritative definition is [schema-1.md](schema-1.md) (proposed; frozen after the
+Phase 1 samples validate it). The outline below is a summary.
+
 One Markdown file per record, YAML front matter, stable `id`.
 
 ```
@@ -67,7 +70,7 @@ Rules:
 ## Components
 
 ### Viewer (salvage and trim)
-- Views: Active tasks, Research threads, Search. Filters by tag and status; rendered Markdown detail.
+- Views: Active tasks, Research threads, Search, Pending proposals. Filters by tag and status; rendered Markdown detail.
 - Quick actions: mark task done, append a note. Both use the proposal/ETag path.
 - CakePHP server-side proxy keeps the Nextcloud app password off the browser.
 - Reads `index.json` for lists; fetches the file for detail.
@@ -175,13 +178,14 @@ auditable, and means no extra network service to secure. The worker is a CLI onl
 - **Spending cap:** a monthly cap on remote API spend, enforced by the worker. The worker keeps a
   running total in a spend ledger (`jobs/spend.json`), estimates each job's cost before sending, and
   refuses (with a visible message in the viewer) any job that would exceed the cap. The cap amount
-  is configuration, set by the owner; the cap resets at the start of each month.
+  is configuration, set by the owner; the cap resets at the start of each month. **Decided: US$10 per
+  month, combined across providers, with a warning at 80%.** Also set hard limits in each provider's own
+  dashboard as a second safeguard.
 
 ## Remaining open questions
 
-- What monthly cap amount (and per provider, or one combined figure)?
-- Worker language is Python, but which LocalAI model to start evaluating first?
-- When is the schema ready to freeze so we can write the first slice (schema + sample files + viewer)?
+- Which LocalAI model to start with (recommended: Qwen2.5-3B-Instruct Q4_K_M; server RAM to confirm)?
+- Freezing schema 1 happens after Phase 1 sample files and viewer validate it.
 
 ## What happens to the old roadmap
 
