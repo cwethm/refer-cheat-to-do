@@ -137,10 +137,35 @@ Vocabulary under a project namespace (`rct:`), reusing Dublin Core and SKOS wher
 The front matter maps one-to-one onto these properties. The worker emits `index.json` (for the
 viewer) and `index.jsonld` (same data, RDF-ready) from the same source. No triplestore in the MVP.
 
+## Viewer-to-worker interface: Nextcloud is the queue
+
+The viewer never calls the worker. Anything that needs machine work is written as a **job file**
+in `jobs/` (or an appended prompt in a thread file). Huginn detects it and runs the worker, and
+the result comes back as a proposal. This keeps one interface (WebDAV), makes jobs durable and
+auditable, and means no extra network service to secure. The worker is a CLI only (`reindex`,
+`run-job`, `apply-proposal`), invoked by Huginn.
+
+## Prompts and remote AI
+
+- The viewer can add a prompt to a thread. That creates a job; LocalAI answers and the answer
+  arrives as a proposal appended to the thread after review.
+- Each thread carries `ai_policy` in its front matter: `local` (default) or `local+remote`, with an
+  optional provider allowlist (e.g. `chatgpt`, `deepseek`).
+- `local+remote` runs the same prompt against each allowed provider and LocalAI, then produces a
+  proposal that compares the answers side by side and a refined synthesis. It can also be offered
+  as an escalation when LocalAI's answer fails validation or is flagged low-confidence.
+- Safeguards: remote use is opt-in per thread, never global; the worker sends only the prompt and
+  the thread context the owner approved; API keys live only on the server; every remote call is
+  logged in the job file (provider, time, what was sent).
+- Caveat: duck.ai has no official API, so it is excluded until a supported interface exists.
+  ChatGPT and DeepSeek need API accounts.
+- Caveat: threads containing sensitive or personal information about third parties should stay
+  `local`; the viewer should warn when enabling remote use.
+
 ## Remaining open questions
 
-- Interface layer between viewer and worker: CLI with JSON, or local HTTP?
-- Does the viewer ever call LocalAI-backed actions directly, or only read files and accept proposals?
+- Which remote providers do you hold API keys for?
+- Should remote escalation be automatic when LocalAI fails, or always require your tap?
 
 ## What happens to the old roadmap
 
