@@ -2,8 +2,8 @@
 
 ## Status
 
-**APPROVED (merged in PR #35).** Records a change of direction. Until approved, `docs/archive/roadmap.md` and
-the slice contracts remain as they are; nothing here has been built.
+**APPROVED (merged in PR #35).** Records a change of direction. The old roadmap and slice contracts are archived in
+`docs/archive/`. Nothing here has been built yet.
 
 ## Concept
 
