@@ -2,7 +2,7 @@
 
 ## Status
 
-**DRAFT for owner review.** Proposes a change of direction. Until approved, `docs/archive/roadmap.md` and
+**APPROVED (merged in PR #35).** Records a change of direction. Until approved, `docs/archive/roadmap.md` and
 the slice contracts remain as they are; nothing here has been built.
 
 ## Concept
@@ -175,11 +175,12 @@ auditable, and means no extra network service to secure. The worker is a CLI onl
 - **Spending cap:** a monthly cap on remote API spend, enforced by the worker. The worker keeps a
   running total in a spend ledger (`jobs/spend.json`), estimates each job's cost before sending, and
   refuses (with a visible message in the viewer) any job that would exceed the cap. The cap amount
-  is configuration, set by the owner; the cap resets at the start of each month.
+  is configuration, set by the owner; the cap resets at the start of each month. **Decided: US$10 per
+  month, combined across providers, with a warning at 80%.** Also set hard limits in each provider's own
+  dashboard as a second safeguard.
 
 ## Remaining open questions
 
-- What monthly cap amount (and per provider, or one combined figure)?
 - Worker language is Python, but which LocalAI model to start evaluating first?
 - When is the schema ready to freeze so we can write the first slice (schema + sample files + viewer)?
 
