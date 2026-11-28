@@ -122,4 +122,4 @@ Invitation and reset tokens are stored only as SHA-256 hashes in `account_tokens
 the URL fragment of a link built from `App.fullBaseUrl`. Rate limits are counted in
 `rate_limit_hits` under HMAC-hashed keys and configured in `RateLimit.*`; a full bucket answers
 `429` with `Retry-After` and the error code `TOO_MANY_REQUESTS`. See
-`docs/slices/19-account-lifecycle-and-session-security.md` for the full contract and decisions.
+`docs/archive/slices/19-account-lifecycle-and-session-security.md` for the full contract and decisions.
