@@ -66,10 +66,11 @@ their password by email. Both need outgoing mail (`EMAIL_TRANSPORT_DEFAULT_URL`)
 ## Authoritative design documents
 
 - [docs/application-design.md](docs/application-design.md)
-- [docs/roadmap.md](docs/roadmap.md)
-- [docs/intended-use.md](docs/intended-use.md) (how the application is meant to be used; governs Phase F)
-- [docs/mvp-feature-list.md](docs/mvp-feature-list.md)
+- [docs/plan-nextcloud-huginn.md](docs/plan-nextcloud-huginn.md) (current direction)
 - [docs/adr/](docs/adr/)
+
+The previous roadmap, slice contracts and intended-use documents are retired and live in
+[docs/archive/](docs/archive/). Do not consult them unless specifically asked.
 
 ## Installing an instance on a new server
 
@@ -713,10 +714,6 @@ expectations, and the standing client security checklist.
 
 ## Current project status
 
-MVP 1 and post-MVP Slices 14–18 and 20–22 are implemented (see
-[docs/roadmap.md](docs/roadmap.md) for per-slice status). Account lifecycle and
-self-registration (Slice 19) is still pending. The next direction is Phase F: reference cards and
-cheat sheets, discussion and event records, cross-links, issues, community needs, planning and a
-decision log, people and organisations, bundles, read-only offline access to bundles, recall
-practice, and finally sharing cheat sheets with named people (which needs Slice 19 first), described
-in [docs/intended-use.md](docs/intended-use.md).
+The previous roadmap is archived in [docs/archive/](docs/archive/). The project direction is now
+[docs/plan-nextcloud-huginn.md](docs/plan-nextcloud-huginn.md); the existing code is kept as a
+base to salvage from.

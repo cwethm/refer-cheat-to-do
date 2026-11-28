@@ -105,12 +105,12 @@ At minimum:
 
 ```text
 docs/application-design.md
-docs/roadmap.md
-docs/mvp-feature-list.md
+docs/archive/roadmap.md
+docs/archive/mvp-feature-list.md
 docs/development-slice-protocol.md
 ```
 
-Slices in `docs/roadmap.md` Phase F and later must also consult `docs/intended-use.md`, including its
+Slices in `docs/archive/roadmap.md` Phase F and later must also consult `docs/archive/intended-use.md`, including its
 standing requirements and sensitive-information constraints.
 
 If relevant ADRs exist, they must also be consulted.

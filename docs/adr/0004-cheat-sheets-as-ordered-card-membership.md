@@ -7,7 +7,7 @@ Proposed (pending owner confirmation)
 Slice 26 introduces reference cards (concepts and dialogue patterns) and cheat sheets: a named,
 ordered selection of cards for a situation. The slice contract requires that a card may appear in
 more than one cheat sheet, because the same concept or pattern is routinely needed in several
-situations (`docs/intended-use.md`, "Look up").
+situations (`docs/archive/intended-use.md`, "Look up").
 
 Two shapes were considered:
 
