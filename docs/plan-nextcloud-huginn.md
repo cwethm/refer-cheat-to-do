@@ -171,10 +171,17 @@ auditable, and means no extra network service to secure. The worker is a CLI onl
   viewer shows an "Ask remote providers" button; nothing leaves the server until the owner taps it.
   The tap writes a job naming the providers, and the worker logs what was sent.
 
+- **Default policy:** every thread starts as `local`. Remote use is enabled per thread by the owner.
+- **Spending cap:** a monthly cap on remote API spend, enforced by the worker. The worker keeps a
+  running total in a spend ledger (`jobs/spend.json`), estimates each job's cost before sending, and
+  refuses (with a visible message in the viewer) any job that would exceed the cap. The cap amount
+  is configuration, set by the owner; the cap resets at the start of each month.
+
 ## Remaining open questions
 
-- Which threads, if any, should default to `local+remote` rather than `local`?
-- Spending limits: a per-job or monthly cap on remote API use?
+- What monthly cap amount (and per provider, or one combined figure)?
+- Worker language is Python, but which LocalAI model to start evaluating first?
+- When is the schema ready to freeze so we can write the first slice (schema + sample files + viewer)?
 
 ## What happens to the old roadmap
 
