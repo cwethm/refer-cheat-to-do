@@ -40,6 +40,9 @@ flowchart LR
 
 ## File model
 
+The detailed, authoritative definition is [schema-1.md](schema-1.md) (proposed; frozen after the
+Phase 1 samples validate it). The outline below is a summary.
+
 One Markdown file per record, YAML front matter, stable `id`.
 
 ```
@@ -67,7 +70,7 @@ Rules:
 ## Components
 
 ### Viewer (salvage and trim)
-- Views: Active tasks, Research threads, Search. Filters by tag and status; rendered Markdown detail.
+- Views: Active tasks, Research threads, Search, Pending proposals. Filters by tag and status; rendered Markdown detail.
 - Quick actions: mark task done, append a note. Both use the proposal/ETag path.
 - CakePHP server-side proxy keeps the Nextcloud app password off the browser.
 - Reads `index.json` for lists; fetches the file for detail.
@@ -181,8 +184,8 @@ auditable, and means no extra network service to secure. The worker is a CLI onl
 
 ## Remaining open questions
 
-- Worker language is Python, but which LocalAI model to start evaluating first?
-- When is the schema ready to freeze so we can write the first slice (schema + sample files + viewer)?
+- Which LocalAI model to start with (recommended: Qwen2.5-3B-Instruct Q4_K_M; server RAM to confirm)?
+- Freezing schema 1 happens after Phase 1 sample files and viewer validate it.
 
 ## What happens to the old roadmap
 
