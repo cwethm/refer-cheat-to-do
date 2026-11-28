@@ -1,3 +1,5 @@
+import { createShareViews } from './share.mjs';
+
 export const TODO_PAGE_SIZE = 50;
 export const PROJECT_PAGE_SIZE = 20;
 export const NOTEBOOK_PAGE_SIZE = 20;
@@ -2712,7 +2714,10 @@ function bindTimelineEvents() {
     });
 }
 
+const shareViews = createShareViews({ requestApi, onError: displayError });
+
 const VIEW_LOADERS = {
+    ...shareViews.loaders,
     dashboard: loadDashboard,
     inbox: loadTodos,
     review: loadReviewQueue,
@@ -2763,6 +2768,7 @@ async function initializeWorkspace(email, userId) {
 }
 
 function bindEvents() {
+    shareViews.bind();
     bindReferenceEvents();
     bindTimelineEvents();
 

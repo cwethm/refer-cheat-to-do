@@ -1,0 +1,119 @@
+{
+  "jobs": [
+    {
+      "attempts": 1,
+      "etag": "sha256:7eb643bc98566c92eb13fab3cfe2a911c110a0d6d77c58b4b25d6cd60371ee7a",
+      "id": "j-0001",
+      "kind": "prompt",
+      "path": "jobs/j-0001-thread-prompt.md",
+      "status": "done",
+      "tags": [],
+      "target": "th-0001",
+      "type": "job"
+    },
+    {
+      "attempts": 0,
+      "etag": "sha256:a73be50d259c0cff5119fca72366730d135b461356d0045aa9520f26b5719056",
+      "id": "j-0003",
+      "kind": "escalate",
+      "path": "jobs/j-0003-escalate-facilitation.md",
+      "status": "queued",
+      "tags": [],
+      "target": "th-0002",
+      "type": "job"
+    }
+  ],
+  "problems": [],
+  "proposals": [
+    {
+      "created": "2026-11-27T09:01:00+00:00",
+      "etag": "sha256:ef217ef6de657b1b4de11c0c87678be4705bb9e924d4949e834beaa26d0e867a",
+      "id": "p-0001",
+      "operation": "append",
+      "path": "proposals/p-0001-rejected-answer.md",
+      "status": "rejected",
+      "tags": [],
+      "target_id": "th-0002",
+      "target_path": "threads/th-0002-meeting-facilitation.md",
+      "type": "proposal"
+    }
+  ],
+  "schema": 1,
+  "tasks": [
+    {
+      "due": "2026-12-05",
+      "etag": "sha256:6225b9c6f360564f5aa1c5e3a05cf1459cbfbc167a724ac2e1305f47fd120118",
+      "id": "t-0001",
+      "modified": "2026-11-28T13:00:00-07:00",
+      "path": "tasks/t-0001-draft-meeting-agenda.md",
+      "status": "open",
+      "tags": [
+        "meetings",
+        "outreach"
+      ],
+      "thread": "th-0001",
+      "title": "Draft community meeting agenda",
+      "type": "task"
+    },
+    {
+      "etag": "sha256:ce61906ca038b4eada28a23deb799d71bb267aff12f3680a8b543fd44516d7aa",
+      "id": "t-0002",
+      "modified": "2026-11-28T10:00:00-07:00",
+      "path": "tasks/t-0002-collect-tracking-examples.md",
+      "status": "doing",
+      "tags": [
+        "research"
+      ],
+      "thread": "th-0001",
+      "title": "Collect three mutual aid request-tracking examples",
+      "type": "task"
+    },
+    {
+      "due": "2026-11-20",
+      "etag": "sha256:80d2fb608a839a381e33dc1803b024661f4077cb4a5765c6b3bffcf194c55d8b",
+      "id": "t-0003",
+      "modified": "2026-11-20T15:00:00-07:00",
+      "path": "tasks/t-0003-renew-library-card.md",
+      "status": "done",
+      "tags": [
+        "personal"
+      ],
+      "title": "Renew library card",
+      "type": "task"
+    }
+  ],
+  "threads": [
+    {
+      "ai_policy": "local",
+      "etag": "sha256:d025f497d27f2a2957c2b2d56eed11b2629056dddf12f1715fa3e14de93fbefd",
+      "id": "th-0001",
+      "links": [
+        "t-0001",
+        "t-0002"
+      ],
+      "modified": "2026-11-28T13:00:00-07:00",
+      "path": "threads/th-0001-mutual-aid-models.md",
+      "status": "active",
+      "tags": [
+        "research",
+        "community"
+      ],
+      "title": "Mutual aid models",
+      "type": "thread"
+    },
+    {
+      "ai_policy": "local+remote",
+      "etag": "sha256:60c31a2aa92bc7fb2ffe64e666da0b82f4363a93fef10fcc73e867dca059790d",
+      "id": "th-0002",
+      "links": [],
+      "modified": "2026-11-27T09:00:00-07:00",
+      "path": "threads/th-0002-meeting-facilitation.md",
+      "status": "parked",
+      "tags": [
+        "meetings"
+      ],
+      "title": "Meeting facilitation techniques",
+      "type": "thread"
+    }
+  ]
+}

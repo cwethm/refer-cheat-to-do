@@ -74,6 +74,7 @@ class ApiExceptionRenderer extends WebExceptionRenderer
             409 => 'CONFLICT',
             422 => 'VALIDATION_ERROR',
             429 => 'TOO_MANY_REQUESTS',
+            503 => 'SERVICE_UNAVAILABLE',
             default => $status >= 500 ? 'INTERNAL_SERVER_ERROR' : 'REQUEST_ERROR',
         };
     }

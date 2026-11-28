@@ -58,8 +58,10 @@ proposed content. Links between records (`links`, `thread`) are tappable.
 - Job creation, LocalAI, Huginn, spend ledger, remote providers.
 - Worker WebDAV I/O and the full `reindex` (Phase 3).
 - Offline reading and browser storage (needs its own ADR; `client-security.test.mjs` stays as is).
-- Deleting the retired domain code, tables and routes. They are hidden from navigation only; removal
-  is a separate cleanup slice so this one stays reviewable.
+- Deleting the retired domain code, tables and routes. Hiding them from navigation and making the
+  share views the landing page is also deferred to that cleanup slice, because the legacy browser tests
+  still drive those views. V1 adds the share views alongside them. Removal is a separate slice so this
+  one stays reviewable.
 - Multi-user sharing, capability model, roles.
 
 ## 5.6 Dependencies
