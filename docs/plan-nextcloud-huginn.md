@@ -162,10 +162,19 @@ auditable, and means no extra network service to secure. The worker is a CLI onl
 - Caveat: threads containing sensitive or personal information about third parties should stay
   `local`; the viewer should warn when enabling remote use.
 
+## Remote providers and escalation (decided)
+
+- **Providers:** `openai` and `deepseek` for general inquiry threads; `kilo` (kilo.ai) reserved for
+  coding-specific threads only. duck.ai is excluded (no official API); it can be revisited if a
+  paid, supported interface appears.
+- **Escalation is never automatic.** When LocalAI fails validation or is flagged low-confidence, the
+  viewer shows an "Ask remote providers" button; nothing leaves the server until the owner taps it.
+  The tap writes a job naming the providers, and the worker logs what was sent.
+
 ## Remaining open questions
 
-- Which remote providers do you hold API keys for?
-- Should remote escalation be automatic when LocalAI fails, or always require your tap?
+- Which threads, if any, should default to `local+remote` rather than `local`?
+- Spending limits: a per-job or monthly cap on remote API use?
 
 ## What happens to the old roadmap
 
