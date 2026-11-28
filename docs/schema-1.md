@@ -99,7 +99,9 @@ the answer text
 <!-- rct:end -->
 ```
 
-- Each block ends with `rct:end`; a block never runs "until the next marker".
+- An exchange is one prompt followed by its answers and notes, closed by a single `rct:end`; it never
+  runs "until the next marker". An answer or note outside an exchange, or a prompt before the
+  previous exchange ended, is a validation error.
 - The worker escapes any `<!-- rct:` sequence found in prompt text or model output, so a model or a
   pasted text cannot forge an accepted answer.
 - The prompt stays in the thread even when every answer is rejected; a rejected answer leaves a
