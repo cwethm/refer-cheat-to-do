@@ -72,6 +72,36 @@ their password by email. Both need outgoing mail (`EMAIL_TRANSPORT_DEFAULT_URL`)
 The previous roadmap, slice contracts and intended-use documents are retired and live in
 [docs/archive/](docs/archive/). Do not consult them unless specifically asked.
 
+## Shared folder viewer
+
+The `/app` workspace has a set of **From the share** views that read a shared folder of Markdown files
+(tasks, research threads, proposals, jobs) through `index.json`: **Active tasks**, **Research threads**,
+**Search**, **Proposals** and **Queue**. The folder is either a local directory (`SHARE_SOURCE=local`,
+`SHARE_LOCAL_PATH`, which defaults to `samples/RCT-test`) or a Nextcloud folder over WebDAV
+(`SHARE_SOURCE=webdav` with `SHARE_WEBDAV_BASE_URL`, `SHARE_WEBDAV_USER`, `SHARE_WEBDAV_ROOT` and
+`SHARE_PASSWORD_FILE`). The password is read from that file on the server and never reaches the browser.
+
+Since slice V2 the viewer can also **ask for changes**. It never edits a task, thread or proposal itself.
+Each action creates one new file in the share's `jobs/` folder, which the worker picks up on its next poll
+(about two minutes) and applies. The page says the action is *queued*, not done, until the worker has run.
+
+| Where | Action | Job queued |
+| --- | --- | --- |
+| A pending proposal | **Accept** or **Reject** | `apply` or `reject` for that proposal |
+| A task | **Mark done** (or **Reopen** on a finished task) | `edit` with `set_status` |
+| A task or thread | **Add a note** (up to 2,000 characters) | `edit` with `append_note` |
+| A thread | **Ask local AI** (up to 4,000 characters) | `prompt`; the answer returns later as a proposal |
+
+The **Queue** view lists recent jobs (queued, running and failed ones, and those finished in the last 14 days)
+with what each asks for, which record it concerns, its status and, for a failure, the reason. Failed jobs are
+listed first. It refreshes itself every 20 seconds while it is open. A job still queued after ten minutes is
+flagged, because the worker may not be running.
+
+The endpoint is `POST /api/share/jobs`. It checks the request strictly, allows 60 jobs per user per hour
+(`RateLimit.share_job_account`), and writes `jobs/j-NNNN.md` with the front matter built on the server; text
+the user typed is only ever the body of the file. Writing needs edit rights on the shared folder: see
+`docs/huginn-setup.md`. `tests/e2e` runs against a throwaway copy of `samples/RCT-test`, never the sample itself.
+
 ## Installing an instance on a new server
 
 The steps below install a production instance on a single Linux host running

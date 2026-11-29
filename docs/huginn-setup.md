@@ -11,8 +11,12 @@ panel; if a name differs in your version, trust the panel and note the differenc
 
 Two servers are involved. The **automation host** runs Nextcloud and Huginn. The **app server** runs
 the CakePHP viewer. This slice installs the worker on the automation host, because Huginn can only
-run commands on its own host. The viewer needs no change: it already reads `index.json` from
-Nextcloud over WebDAV, so the two servers never talk to each other.
+run commands on its own host. The viewer reads `index.json` from Nextcloud over WebDAV, so the two
+servers never talk to each other.
+
+Since slice V2 the viewer also **writes**: Accept, Reject, Mark done, notes and questions each create one
+new file in the share's `jobs/` folder (see "Viewer write access" in section 8). The Nextcloud account
+the viewer uses (`SHARE_WEBDAV_USER`) must therefore be able to **edit the shared folder**, not only read it.
 
 ```
 Huginn Shell Command Agent  every 5 minutes
@@ -216,6 +220,13 @@ Put it in the crontab of the user that owns `/etc/rct/poll-password` and `/var/l
 - A failed run does not update the state, so the next poll retries.
 - An edit made while a reindex runs is picked up one interval later.
 - A poll that starts while another still runs prints `busy` and exits `0`.
+- **Viewer write access.** The viewer's bot account needs edit rights on the shared folder (create
+  files in `jobs/`). It only ever creates new `jobs/j-NNNN.md` files, written so that an existing file
+  is never replaced, and never changes a task, thread, proposal or `index.json`. A viewer pointed at a
+  read-only share still shows everything, and each action fails with "the share is unavailable". A job
+  waits in `jobs/` until the next poll sees it (the new file changes the folder's ETags), so an action
+  takes about one poll interval plus the worker's run time. The viewer's Queue view flags a job that
+  waits much longer than that, which usually means the poll is not running.
 
 ## 9. Troubleshooting
 
