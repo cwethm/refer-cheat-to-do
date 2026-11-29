@@ -2,9 +2,12 @@
 
 ## Status
 
-Proposed. Awaiting owner approval before anything is built. Follows `development-slice-protocol.md`.
-Governed by `docs/plan-nextcloud-huginn.md`. Builds on W1 (worker, `Share`), H1 (Huginn agents),
-L1 (`extract`). Single user for now.
+Built, awaiting owner review. Follows `development-slice-protocol.md`. Governed by
+`docs/plan-nextcloud-huginn.md`. Builds on W1 (worker, `Share`), H1 (Huginn agents), L1 (`extract`)
+and W2 (`act` and `run` lanes). Single user for now.
+
+Completion is recorded in "Outcome and findings" at the end. Two parts of the original plan were not
+built: the `real-llm` profile and stage B (TLS and the `/nextcloud` subpath). Both are listed there.
 
 ## 5.1 Slice name
 
@@ -23,9 +26,9 @@ with one command, so the unknowns below are settled by running them, and later s
 
 1. `sandbox/run.sh` starts the stack, seeds a share from `samples/RCT-test`, runs the end-to-end
    scenarios and prints a pass/fail list. `sandbox/run.sh down` removes everything, including volumes.
-2. `sandbox/scenario.json` is a Huginn scenario export (the three H1 agents, with the same paths as
-   production). The owner can import it on the real Huginn in one step instead of building three
-   agents by hand.
+2. `sandbox/scenario.json` is a Huginn scenario export (the five agents: poll, act, run, a failure
+   Trigger and an Email Digest, with the same paths as production). The owner can import it on the
+   real Huginn in one step instead of building the agents by hand.
 3. `docs/huginn-setup.md` is corrected wherever the sandbox shows the written steps were wrong.
 
 ## 5.4 Included scope
@@ -108,28 +111,26 @@ by `run.sh down`. Nothing is written outside `sandbox/` except Docker's own imag
 
 ## 5.10 Test plan
 
-The sandbox is the test. Scenarios, each independent and repeatable from a clean seed:
+The sandbox is the test. `sandbox/e2e.py` has 14 scenarios, each independent and repeatable from a
+clean seed (`./run.sh test NAME` runs one). Against the original plan:
 
-1. **Share and ETags.** `PROPFIND` returns `getetag`; a `PUT` changes it; `If-Match` with a stale
-   ETag gives 412; `If-None-Match: *` on an existing file gives 412. (The worker's conflict and
-   create rules rest on these.)
-2. **Poll cycle.** First `rct-poll.sh` reindexes the seed; the second reports `unchanged` and reads
-   no file bodies; a `PUT` to a task is picked up by the next poll; the index reflects it.
-3. **Write conflict.** A second writer changes `index.json` between the worker's read and write;
-   the worker exits 4 and overwrites nothing.
-4. **Failure path.** With a wrong password the poll exits 3 and the share is untouched.
-5. **Huginn agents.** After the headless import: "RCT poll" emits an event with `exit_status`;
-   "RCT poll failed" fires for exit 3 and not for 0 or 1; "RCT failure digest" delivers one email
-   to Mailpit for several failures. Confirms the option and event field names in `huginn-setup.md`.
-6. **No overlap.** Two simultaneous polls: one runs, the other exits 0 with `busy`.
-7. **Extract against the stub.** Good, fenced, invalid-then-valid, invalid-twice, slow (timeout) and
-   error replies give the documented exit codes. Exit 3 reaches the Huginn failure path.
-8. **Real tiny model (`real-llm` profile, optional).** Whether `response_format` is accepted by the
-   backend; one note produces a validated reply or a clean refusal.
-9. **Loop protection.** The worker's own writes to `index.json` do not make the next poll run again.
+| # | Planned | Built as | State |
+| --- | --- | --- | --- |
+| 1 | Share and ETags | `nextcloud-contract` | built, passes |
+| 2 | Poll cycle | `poll-cycle` | built, passes |
+| 3 | Write conflict | `write-conflict` (a job file edited between read and write) | built, passes |
+| 4 | Failure path | `wrong-password` | built, passes |
+| 5 | Huginn agents | `huginn-agents`, plus `huginn-schedule` for the scheduler | built, pass |
+| 6 | No overlap | `no-overlap` (a slow model run blocks only itself) | built, passes |
+| 7 | Extract against the stub | `extract-good`, `extract-fenced-and-empty`, `extract-invalid-output`, `extract-model-trouble` | built, pass |
+| 8 | Real tiny model (`real-llm` profile) | none | **not built** |
+| 9 | Loop protection | `loop-protection` | built, passes |
+| W2 | `act` and `run` (added) | `act-jobs`, `prompt-and-answer` | built, pass |
 
-Scenarios for L1 `run`, `apply` and `reject` are added to the same runner as those commands are
-built.
+Not a scenario, but done once: the real V2 viewer code (`ShareJobService`) generated job files for
+apply, reject, edit (set status and append note) and prompt; the worker handled all five, with no
+index problems. The viewer is a separate PHP application with its own suite, so this stays out of
+the runner.
 
 ## 5.11 Rollback / reversal notes
 
@@ -139,13 +140,57 @@ reverts the slice; nothing else depends on it. Docker images stay in the local c
 
 ## 5.12 Completion criteria
 
-- `sandbox/run.sh` goes from nothing to a pass/fail report with one command on a machine that has
-  only Docker, in under 10 minutes on first run and under 3 on later runs.
-- Scenarios 1 to 7 and 9 pass, or each failure is a recorded finding with a follow-up.
-- `docs/huginn-setup.md` matches what Huginn really accepted, and says which of its steps are
-  verified in the sandbox and which only on the host.
-- `sandbox/scenario.json` imports cleanly in the sandbox Huginn, with the same paths as production.
-- Nothing in the repo contains a real hostname, credential or key. All existing suites still pass.
+- [x] `sandbox/run.sh` goes from nothing to a pass/fail report with one command on a machine that has
+  only Docker. Measured here from a clean start (no containers or volumes), with the base images
+  already pulled: about 4.5 minutes with the Huginn image cached, about 6.5 minutes when it rebuilds
+  that 3 GB image. Both ran all 14 scenarios, which are most of the time (about 5 minutes, mostly the
+  two Huginn scenarios at about a minute each, because Huginn's job queue is asynchronous). The
+  first-ever run also downloads several GB of images; I did not time that, it depends on the
+  network. The original "under 3 minutes on later runs" was not met.
+- [x] Scenarios 1 to 7 and 9 pass (see 5.10; scenario 8 is not built).
+- [x] `docs/huginn-setup.md` matches what Huginn really accepted, and says which steps are verified in
+  the sandbox and which only on the host.
+- [x] `sandbox/scenario.json` imports cleanly in the sandbox Huginn with `ScenarioImport` and the
+  scheduler runs the agents it creates. The web-form import is host-only.
+- [x] Nothing in the repo contains a real credential or key, and this slice adds no hostname. The
+  worker suite (152 tests) passes.
+
+## Outcome and findings
+
+Built: `sandbox/compose.yml`, `Dockerfile.huginn`, `rct.env`, `llm/server.py`, `scenario.json`,
+`run.sh`, `e2e.py` (14 scenarios) and `README.md`. All 14 pass, in one full run and in a clean
+from-scratch `run.sh`.
+
+What running the real stack found, none of which the stub-based unit tests could have shown:
+
+1. **Nextcloud ETags have one-second granularity.** Two writes to one file in the same second keep
+   the same ETag, even when the size differs (12 of 12 trials on Nextcloud 35.0.3). A stale
+   `If-Match` is then accepted (204 instead of 412). Writes at least a second apart behave correctly.
+   Consequence: the worker's conflict check is reliable for edits seconds apart, not within one
+   second. The scenarios sleep 1.2 s between writes that must differ, and `huginn-setup.md` says so.
+2. **A race in the worker, fixed in W2.** A poll that ran in the same second as a lane's last write
+   could index a job as `running` and then see an "unchanged" fingerprint, leaving the index stale.
+   A lane that changed something now forces a reindex (commit `7c7ef81` on `worker-actions`, with a
+   unit test that fails without it).
+3. **The Trigger rule path must be JSONPath** (`$.exit_status`). The merged runbook said
+   `exit_status`, which matches nothing, so the alert would never have fired. Fixed in
+   `huginn-setup.md` and `scenario.json`.
+4. **Huginn needs `python3-venv` added to run the worker** in its image (no `ensurepip`), and a
+   Shell Command agent needs `ENABLE_INSECURE_AGENTS=true`. A fresh Huginn also ships demo agents,
+   which setup deletes before importing.
+5. **Huginn's job queue is asynchronous.** Events move one hop per propagation pass (shell agent,
+   then Trigger, then digest) and mail is sent from a delayed job. Anything that waits for them must
+   do two passes and drain the queue; `DELAYED_JOB_MAX_RUNTIME` (minutes) bounds one job.
+6. **The viewer's job files work with the worker.** Job files generated by the real V2 `ShareJobService`
+   (apply, reject, edit for status and note, prompt) were all handled, with no index problems. The
+   viewer's earlier "8 problems" came from a validator that predated W2.
+7. **A slow or failing model never hangs a Huginn job.** A reply slower than `RCT_LLM_TIMEOUT`, or a
+   500, makes `run` exit 3 within the timeout; the inbox job stays queued, and the next run retries it
+   without creating a duplicate proposal.
+
+Follow-ups, not part of this slice: the `real-llm` profile (does LocalAI accept
+`response_format`), stage B (TLS and the `/nextcloud` subpath), a non-required CI workflow, and the
+manual Nextcloud Text editor check.
 
 ## Honest limits
 
@@ -157,6 +202,8 @@ The sandbox cannot settle these; they stay with the owner on the real host:
 - **YunoHost specifics**: the `/nextcloud` subpath, its reverse proxy, SSO and app passwords.
 - **Real model quality and speed** on the CPU-only machine. That is the bake-off.
 - **Version drift.** The sandbox pins versions; the host runs whatever YunoHost installed.
+- **Concurrent edits inside one second.** Nextcloud itself cannot tell them apart (finding 1), so the
+  sandbox can record the behaviour but no worker change can close it.
 
 ## Decisions
 
@@ -174,8 +221,8 @@ The sandbox cannot settle these; they stay with the owner on the real host:
 
 ### Open for the owner
 
-- The Nextcloud and Huginn versions on the host, so the sandbox pins the same major versions.
-  On the host: `sudo -u www-data php /var/www/nextcloud/occ status` (the path may differ on
-  YunoHost) and `git -C /var/www/huginn describe --tags 2>/dev/null || cat /var/www/huginn/VERSION`.
-  Without them the sandbox uses current stable releases.
-- Which database Huginn uses on the host (MySQL or PostgreSQL). The sandbox defaults to MySQL.
+- The Huginn version and database on the host. The sandbox pins Nextcloud 35.0.3 (the major version
+  the host runs) and the Huginn 0.3 image on MySQL 8.4. To compare, on the host:
+  `git -C /var/www/huginn describe --tags 2>/dev/null || cat /var/www/huginn/VERSION`. Nothing found
+  so far depends on it, but an option name that differs shows up as an error on the agent itself.
+- Whether to build the deferred parts: the `real-llm` profile, stage B, a non-required CI workflow.

@@ -1,0 +1,101 @@
+{
+  "schema_version": 1,
+  "name": "RCT worker",
+  "description": "Runs the RCT worker lanes on a schedule and emails one digest when a run fails. Needs ENABLE_INSECURE_AGENTS=true. See docs/huginn-setup.md.",
+  "source_url": false,
+  "guid": "5f2c1d0e9a7b4c3d8e6f1a2b3c4d5e6f",
+  "tag_fg_color": "#ffffff",
+  "tag_bg_color": "#5bc0de",
+  "icon": "gear",
+  "exported_at": "2026-11-29T00:00:00Z",
+  "agents": [
+    {
+      "type": "Agents::ShellCommandAgent",
+      "name": "RCT poll",
+      "disabled": false,
+      "guid": "a1000000000000000000000000000001",
+      "options": {
+        "path": "/opt/rct/worker",
+        "command": "/opt/rct/worker/bin/rct-poll.sh",
+        "suppress_on_failure": false,
+        "suppress_on_empty_output": false,
+        "expected_update_period_in_days": "1"
+      },
+      "schedule": "every_5m",
+      "keep_events_for": 86400,
+      "propagate_immediately": false
+    },
+    {
+      "type": "Agents::ShellCommandAgent",
+      "name": "RCT act",
+      "disabled": false,
+      "guid": "a1000000000000000000000000000002",
+      "options": {
+        "path": "/opt/rct/worker",
+        "command": "/opt/rct/worker/bin/rct-act.sh",
+        "suppress_on_failure": false,
+        "suppress_on_empty_output": false,
+        "expected_update_period_in_days": "1"
+      },
+      "schedule": "every_1m",
+      "keep_events_for": 86400,
+      "propagate_immediately": false
+    },
+    {
+      "type": "Agents::ShellCommandAgent",
+      "name": "RCT run",
+      "disabled": false,
+      "guid": "a1000000000000000000000000000003",
+      "options": {
+        "path": "/opt/rct/worker",
+        "command": "/opt/rct/worker/bin/rct-run.sh",
+        "suppress_on_failure": false,
+        "suppress_on_empty_output": false,
+        "expected_update_period_in_days": "1"
+      },
+      "schedule": "every_5m",
+      "keep_events_for": 86400,
+      "propagate_immediately": false
+    },
+    {
+      "type": "Agents::TriggerAgent",
+      "name": "RCT worker failed",
+      "disabled": false,
+      "guid": "a1000000000000000000000000000004",
+      "options": {
+        "expected_receive_period_in_days": "1",
+        "keep_event": "false",
+        "message": "RCT worker failed (exit {{exit_status}}): {{command}} {{errors}} {{output}}",
+        "rules": [
+          {
+            "type": "field>value",
+            "path": "$.exit_status",
+            "value": "1"
+          }
+        ]
+      },
+      "keep_events_for": 86400,
+      "propagate_immediately": false
+    },
+    {
+      "type": "Agents::EmailDigestAgent",
+      "name": "RCT failure digest",
+      "disabled": false,
+      "guid": "a1000000000000000000000000000005",
+      "options": {
+        "subject": "RCT worker: failures in the last hour",
+        "headline": "The viewer is showing the last good index. Each run retries by itself.",
+        "expected_receive_period_in_days": "1"
+      },
+      "schedule": "every_1h",
+      "propagate_immediately": false
+    }
+  ],
+  "links": [
+    { "source": 0, "receiver": 3 },
+    { "source": 1, "receiver": 3 },
+    { "source": 2, "receiver": 3 },
+    { "source": 3, "receiver": 4 }
+  ],
+  "control_links": []
+}
