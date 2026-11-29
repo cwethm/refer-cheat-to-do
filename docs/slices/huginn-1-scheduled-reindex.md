@@ -140,9 +140,9 @@ detection. Revert the PR to remove the `poll` command; W1 is unaffected.
 - Anything learned about Huginn or the real share (agent options, `ENABLE_INSECURE_AGENTS`, ETag
   behaviour for the Nextcloud Text editor) is written to `docs/huginn-setup.md` or the next slice's scope.
 
-## Open decisions (for the owner before the build)
+## Decisions
 
-1. **Interval.** Default 5 minutes. Faster costs one small `PROPFIND` per run; slower delays edits.
-2. **Huginn or cron first?** If Huginn is not installed yet, build H1 with the cron stand-in and add the
-   Huginn agents when it is.
-3. **Notifications.** Email on failure, or none for now.
+1. **Interval:** 5 minutes (confirmed by the owner).
+2. **Huginn is installed on the server.** Build with the Huginn agents; the cron stand-in stays
+   documented as a fallback only.
+3. **Notifications:** open. Options are none, immediate email, or a throttled email digest.
