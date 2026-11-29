@@ -227,7 +227,7 @@ test('a single click never destroys a ToDo', async ({ page }) => {
 
     await signIn(page);
     await page.getByRole('button', { name: 'ToDos', exact: true }).click();
-    await page.getByLabel('Status').selectOption('trashed');
+    await page.locator('#inbox-view').getByLabel('Status').selectOption('trashed');
     await Promise.all([
         page.waitForResponse((response) => response.url().includes('/api/todos?')),
         page.getByRole('button', { name: 'Find ToDos' }).click(),
