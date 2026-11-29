@@ -57,8 +57,10 @@ return [
         ],
     ],
     /*
-     * Read-only share the viewer browses. `local` reads a folder (samples, tests); `webdav` reads
-     * the Nextcloud share. The app password is read from `password_file` at request time only.
+     * Share the viewer browses and queues jobs into. `local` uses a folder (samples, tests); `webdav`
+     * uses the Nextcloud share. The viewer only reads, apart from creating new files in `jobs/`, so the
+     * account needs edit rights on the shared folder. The app password is read from `password_file`
+     * at request time only.
      */
     'Share' => [
         'source' => env('SHARE_SOURCE', 'local'),
@@ -91,6 +93,8 @@ return [
         'password_change_account' => ['limit' => 5, 'window' => 900],
         // Invitations issued by one account.
         'invitation_issue_account' => ['limit' => 10, 'window' => 86400],
+        // Job files queued from the share viewer by one account.
+        'share_job_account' => ['limit' => 60, 'window' => 3600],
     ],
     'Asset' => [
         'cacheTime' => '+1 year',

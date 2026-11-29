@@ -466,6 +466,10 @@ return function (RouteBuilder $routes): void {
             ['controller' => 'Share', 'action' => 'view', '_method' => 'GET'],
             ['pass' => ['id']],
         );
+        $builder->connect(
+            '/share/jobs',
+            ['controller' => 'Share', 'action' => 'createJob', '_method' => 'POST'],
+        );
         $builder->connect('/health', ['controller' => 'Health', 'action' => 'index', '_method' => 'GET']);
     });
 };
