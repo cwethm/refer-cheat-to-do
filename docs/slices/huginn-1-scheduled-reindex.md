@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed. Follows `development-slice-protocol.md`. Governed by `docs/plan-nextcloud-huginn.md`
+Built (awaiting merge). Follows `development-slice-protocol.md`. Governed by `docs/plan-nextcloud-huginn.md`
 (Phase 4) and `docs/schema-1.md` (proposed). Single user for now. Builds on worker slice W1.
 
 ## 5.1 Slice name
@@ -25,14 +25,16 @@ When nothing was edited, the poll does no reads of file content and writes nothi
 ## 5.4 Included scope
 
 1. **`python -m rct poll --webdav`** in the worker.
-   - Lists the share (the same `PROPFIND` depth 1 listing `reindex` already uses; no file bodies
-     are fetched) and builds a **fingerprint**: the sorted list of `(path, server ETag)` for every
-     file except `index.json`.
+   - Lists the share (the same `PROPFIND` depth 1 listing `reindex` already uses, now also asking
+     for `getetag`; no file bodies are fetched) and builds a **fingerprint**: a hash of the sorted
+     `(path, server ETag)` pairs for every file in the folders `reindex` reads (`tasks`, `threads`,
+     `jobs`, `proposals`), plus any unsafe names it skips. A server that reports no ETag is a share
+     error (exit `3`), never a silent "unchanged".
    - Compares it with the fingerprint saved by the last successful run.
    - Different or no saved fingerprint: runs the existing `reindex` code path, then saves the new
      fingerprint. Same: prints `unchanged` and exits without any write.
-2. **Loop protection by construction.** `index.json` is excluded from the fingerprint, so the
-   worker's own write never triggers another run. Later slices must exclude their own output
+2. **Loop protection by construction.** `index.json` lives at the share root, outside the folders
+   the fingerprint covers, so the worker's own write never triggers another run. Later slices must exclude their own output
    folders the same way (proposals the worker writes, for example); this slice records that rule.
 3. **State file.** `RCT_STATE_FILE` (default `~/.local/state/rct/poll.json`), a small JSON file
    holding the fingerprint hash and the time of the last run. Written atomically, mode 600. The
@@ -42,13 +44,16 @@ When nothing was edited, the poll does no reads of file content and writes nothi
 5. **Save the fingerprint only after a successful reindex.** A failed or conflicting reindex
    (exit `3` or `4`) leaves the old fingerprint, so the next poll retries.
 6. **Exit codes** are those of W1 plus `0` for `unchanged` and `busy`. A log line per run on stdout:
-   `unchanged`, `busy`, or `reindexed: N record(s), M problem(s)`. No passwords, no file content.
+   `unchanged`, `busy`, or the `indexed N record(s), M problem(s)` line `reindex` already prints. No
+   passwords, no file content.
 7. **Huginn setup**, documented in `worker/README.md` and `docs/huginn-setup.md`:
-   - A **Scheduler Agent** emitting an event every 5 minutes.
-   - A **Shell Command Agent** receiving that event and running one fixed command line that calls
-     the worker's wrapper script. No event data is interpolated into the command.
-   - A wrapper script `worker/bin/rct-poll.sh` that sets the `RCT_*` variables from fixed paths
+   - A **Shell Command Agent** on its own 5-minute schedule (no separate Scheduler Agent is
+     needed) running one fixed command line that calls the worker's wrapper script. No event data
+     is interpolated into the command.
+   - A wrapper script `worker/bin/rct-poll.sh` that loads the `RCT_*` variables from
+     `/etc/rct/env` (refused unless owned by root or the running user and not writable by others)
      and calls the venv's Python, so the Huginn agent holds no settings or secrets.
+     `worker/rct.env.example` documents the file.
    - A **Trigger Agent** that passes on only runs whose exit code is not `0` or `1` (share
      unreachable, authentication failed, write conflict, config error), feeding an **Email Digest
      Agent** scheduled hourly. A failure reaches the owner at most once an hour, however many polls
@@ -117,9 +122,12 @@ not stored on Nextcloud and is not part of the repo.
   - Reindex conflict (`412`) and share error: exit `4`/`3`, state unchanged, next poll retries.
   - Corrupt, empty or wrong-version state file: one reindex, state rewritten.
   - Lock held by another process: `busy`, exit `0`, no requests made.
-  - Fingerprint ignores listing order, and ignores `index.json` only (an edit to any other file counts).
+  - Fingerprint ignores listing order and `index.json`, counts an edit to any other file, and a
+    missing server ETag is a share error.
+  - A state folder that cannot be created is exit `2` before any request.
   - The password never appears in output or in the state file.
-- The wrapper script is checked with `shellcheck` if available in CI, otherwise reviewed by hand.
+- The wrapper script has its own unit tests (runs the poll from the env file only; missing,
+  group-writable or wrong-Python env is exit `2` with no network call); `shellcheck` is not run in CI.
 - No viewer, PHP or browser tests change.
 - **Manual smoke test**, once, recorded in the PR: set up the Huginn agents (or the cron stand-in),
   edit a task title in Nextcloud, wait one interval, and see the new title in `/app`. Then confirm the

@@ -56,6 +56,15 @@ class LocalShare:
             return []
         return sorted(p.name for p in directory.glob("*.md") if p.is_file())
 
+    def list_etags(self, folder: str) -> list[tuple[str, str]]:
+        """Names with an ETag (content hash) per file, for cheap change detection."""
+        entries = []
+        for name in self.list(folder):
+            document = self.read(f"{folder}/{name}")
+            if document is not None:
+                entries.append((name, document.etag))
+        return entries
+
     def read(self, path: str) -> Document | None:
         file = self.root / path
         if not file.is_file():
@@ -126,17 +135,17 @@ class WebDavShare:
     def _fail(self, status: int):
         raise ShareError(f"{self.host}: unexpected status {status}")
 
-    def list(self, folder: str) -> list[str]:
+    def _entries(self, folder: str) -> dict[str, str]:
         body = (
             b'<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop>'
-            b"<d:resourcetype/></d:prop></d:propfind>"
+            b"<d:resourcetype/><d:getetag/></d:prop></d:propfind>"
         )
         status, data, _ = self._request(
             "PROPFIND", self._url(folder) + "/", {"Depth": "1", "Content-Type": "application/xml"}, body,
             MAX_LISTING_BYTES,
         )
         if status == 404:
-            return []
+            return {}
         if status != 207:
             self._fail(status)
         if b"<!DOCTYPE" in data or b"<!ENTITY" in data:
@@ -147,7 +156,7 @@ class WebDavShare:
             raise ShareError(f"{self.host}: malformed listing") from None
         if tree.tag != "{DAV:}multistatus":
             raise ShareError(f"{self.host}: malformed listing")
-        names = []
+        entries: dict[str, str] = {}
         for response in tree.iter("{DAV:}response"):
             href = response.findtext("{DAV:}href") or ""
             if response.find(".//{DAV:}collection") is not None:
@@ -156,10 +165,21 @@ class WebDavShare:
             if not name.endswith(".md"):
                 continue
             if not is_safe_name(name):
-                self.unsafe.append(f"{folder}/{name}")
+                if f"{folder}/{name}" not in self.unsafe:
+                    self.unsafe.append(f"{folder}/{name}")
                 continue
-            names.append(name)
-        return sorted(set(names))
+            entries[name] = (response.findtext(".//{DAV:}getetag") or "").strip()
+        return entries
+
+    def list(self, folder: str) -> list[str]:
+        return sorted(self._entries(folder))
+
+    def list_etags(self, folder: str) -> list[tuple[str, str]]:
+        """Names with the server's ETag per file, from one PROPFIND (no file bodies are fetched)."""
+        entries = self._entries(folder)
+        if not all(entries.values()):
+            raise ShareError(f"{self.host}: the server did not report ETags for {folder}/")
+        return sorted(entries.items())
 
     def read(self, path: str) -> Document | None:
         status, data, headers = self._request("GET", self._url(path))
