@@ -1,4 +1,7 @@
+import contextlib
+import io
 import json
+import multiprocessing
 import os
 import stat
 import tempfile
@@ -6,10 +9,13 @@ import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from unittest.mock import patch
 from urllib.parse import quote, unquote
 
+from rct.__main__ import main
 from rct.index import build_index, render_index, write_index
 from rct.share import (
+    MAX_FILE_BYTES,
     ConfigError,
     ConflictError,
     LocalShare,
@@ -59,6 +65,9 @@ class StubServer:
             def do_PROPFIND(self):
                 if not self._gate():
                     return
+                if stub.mode == "bad_listing":
+                    self._send(207, b"<error/>")
+                    return
                 folder = unquote(self.path)[len(PREFIX):].strip("/")
                 hrefs = [
                     PREFIX + path
@@ -83,7 +92,8 @@ class StubServer:
                 if stub.mode == "huge":
                     self._send(200, b"x" * (2 * 1024 * 1024))
                 elif path in stub.files:
-                    self._send(200, stub.files[path], {"ETag": f'"v{stub.versions[path]}"'})
+                    headers = {} if stub.mode == "no_etag" else {"ETag": f'"v{stub.versions[path]}"'}
+                    self._send(200, stub.files[path], headers)
                 else:
                     self._send(404)
 
@@ -176,10 +186,46 @@ class WebDavShareTest(unittest.TestCase):
             self.share.read("tasks/t-0001-x.md")
 
     def test_unsafe_listing_names_skipped_and_reported(self):
-        self.stub.extra_hrefs = [PREFIX + "tasks/..%5Cevil.md", PREFIX + "tasks/a%2Fb.md"]
+        self.stub.extra_hrefs = [
+            PREFIX + "tasks/..%5Cevil.md", PREFIX + "tasks/a%2Fb.md", PREFIX + "tasks/t-0001-a..b.md",
+        ]
         index = build_index(self.share)
         self.assertEqual(len(index["tasks"]), 3)
-        self.assertEqual(len([p for p in index["problems"] if "unsafe" in p["message"]]), 2)
+        self.assertEqual(len([p for p in index["problems"] if "unsafe" in p["message"]]), 3)
+        self.assertNotIn(("GET", PREFIX + "tasks/t-0001-a..b.md"), self.stub.log)
+
+    def test_bad_listing_does_not_replace_index(self):
+        self.stub.files["index.json"] = b"existing"
+        self.stub.versions["index.json"] = 1
+        self.stub.mode = "bad_listing"
+        with self.assertRaises(ShareError):
+            write_index(self.share)
+        self.assertEqual(self.stub.files["index.json"], b"existing")
+        self.assertEqual(self.stub.count("PUT"), 0)
+
+    def test_missing_etag_never_sends_unconditional_put(self):
+        self.stub.files["index.json"] = b"existing"
+        self.stub.versions["index.json"] = 1
+        self.stub.mode = "no_etag"
+        with self.assertRaises(ShareError):
+            write_index(self.share)
+        self.assertEqual(self.stub.files["index.json"], b"existing")
+        self.assertEqual(self.stub.count("PUT"), 0)
+
+    def test_missing_etag_allows_unchanged_index(self):
+        write_index(self.share)
+        self.stub.mode = "no_etag"
+        write_index(self.share)
+        self.assertEqual(self.stub.count("PUT"), 1)
+
+    def test_oversize_index_is_not_published(self):
+        self.stub.files["index.json"] = b"existing"
+        self.stub.versions["index.json"] = 1
+        with patch("rct.index.render_index", return_value=b"x" * (MAX_FILE_BYTES + 1)):
+            with self.assertRaises(ShareError):
+                write_index(self.share)
+        self.assertEqual(self.stub.files["index.json"], b"existing")
+        self.assertEqual(self.stub.count("PUT"), 0)
 
     def test_unreachable_host(self):
         share = WebDavShare("http://127.0.0.1:9/dav", "bot", PASSWORD, "Root")
@@ -190,6 +236,24 @@ class WebDavShareTest(unittest.TestCase):
     def test_remote_http_rejected(self):
         with self.assertRaises(ConfigError):
             WebDavShare("http://cloud.example.com/dav", "bot", PASSWORD, "Root")
+
+
+def _concurrent_write(root, data, match, entered, release, results):
+    class PausingShare(LocalShare):
+        def read(self, path):
+            result = super().read(path)
+            entered.set()
+            if release is not None and not release.wait(5):
+                raise RuntimeError("timed out waiting for other writer")
+            return result
+
+    try:
+        PausingShare(Path(root)).write("index.json", data, if_match=match, if_none_match=match is None)
+        results.put("written")
+    except ConflictError:
+        results.put("conflict")
+    except Exception as error:
+        results.put(type(error).__name__)
 
 
 class LocalShareTest(unittest.TestCase):
@@ -211,6 +275,90 @@ class LocalShareTest(unittest.TestCase):
             before = (root / "index.json").stat().st_mtime_ns
             write_index(root)
             self.assertEqual((root / "index.json").stat().st_mtime_ns, before)
+
+    def test_concurrent_writes_are_guarded_for_creation_and_update(self):
+        ctx = multiprocessing.get_context("fork")
+        for existing in (False, True):
+            with self.subTest(existing=existing), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                share = LocalShare(root)
+                if existing:
+                    (root / "index.json").write_bytes(b"old")
+                match = share.read("index.json").etag if existing else None
+                first_entered, second_entered, release = ctx.Event(), ctx.Event(), ctx.Event()
+                results = ctx.Queue()
+                first = ctx.Process(target=_concurrent_write, args=(tmp, b"first", match, first_entered, release, results))
+                second = ctx.Process(target=_concurrent_write, args=(tmp, b"second", match, second_entered, None, results))
+                first.start()
+                try:
+                    self.assertTrue(first_entered.wait(5))
+                    second.start()
+                    self.assertFalse(second_entered.wait(0.3))
+                finally:
+                    release.set()
+                    first.join(5)
+                    if second.pid is not None:
+                        second.join(5)
+                    for process in (first, second):
+                        if process.is_alive():
+                            process.terminate()
+                            process.join()
+                self.assertEqual(first.exitcode, 0)
+                self.assertEqual(second.exitcode, 0)
+                self.assertCountEqual([results.get(timeout=2), results.get(timeout=2)], ["written", "conflict"])
+                self.assertEqual((root / "index.json").read_bytes(), b"first")
+                results.close()
+
+    def test_failed_atomic_replace_keeps_old_index_and_cleans_up(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            target = root / "index.json"
+            target.write_bytes(b"old")
+            share = LocalShare(root)
+            with patch("rct.share.os.replace", side_effect=OSError("failure")):
+                with self.assertRaises(OSError):
+                    share.write("index.json", b"new", if_match=share.read("index.json").etag)
+            self.assertEqual(target.read_bytes(), b"old")
+            self.assertEqual(list(root.iterdir()), [target])
+
+    def test_atomic_replace_preserves_existing_permissions(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "index.json"
+            target.write_bytes(b"old")
+            target.chmod(0o640)
+            share = LocalShare(Path(tmp))
+            share.write("index.json", b"new", if_match=share.read("index.json").etag)
+            self.assertEqual(stat.S_IMODE(target.stat().st_mode), 0o640)
+
+    def test_index_size_limit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            target = root / "index.json"
+            target.write_bytes(b"old")
+            with patch("rct.index.render_index", return_value=b"x" * (MAX_FILE_BYTES + 1)):
+                with self.assertRaises(ShareError):
+                    write_index(root)
+            self.assertEqual(target.read_bytes(), b"old")
+            with patch("rct.index.render_index", return_value=b"x" * MAX_FILE_BYTES):
+                write_index(root)
+            self.assertEqual(target.stat().st_size, MAX_FILE_BYTES)
+
+    def test_aggregate_index_size_limit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            tasks = root / "tasks"
+            tasks.mkdir()
+            target = root / "index.json"
+            target.write_bytes(b"old")
+            for number in range(80):
+                record_id = f"t-{number:04d}"
+                (tasks / f"{record_id}-a.md").write_text(
+                    f"---\nschema: 1\ntype: task\nid: {record_id}\ntitle: {'a' * 14000}\nstatus: open\n---\n",
+                    encoding="utf-8",
+                )
+            with self.assertRaises(ShareError):
+                write_index(root)
+            self.assertEqual(target.read_bytes(), b"old")
 
 
 class ConfigTest(unittest.TestCase):
@@ -241,6 +389,16 @@ class ConfigTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             with self.assertRaises(ConfigError):
                 share_from_env(self._env(tmp, stat.S_IRUSR | stat.S_IWUSR | stat.S_IRGRP))
+
+    def test_invalid_utf8_password_is_a_safe_cli_config_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            env = self._env(tmp)
+            Path(env["RCT_PASSWORD_FILE"]).write_bytes(b"\xffsecret")
+            stderr = io.StringIO()
+            with patch.dict(os.environ, env), contextlib.redirect_stderr(stderr):
+                self.assertEqual(main(["rct", "reindex", "--webdav"]), 2)
+            self.assertIn("config error: cannot read the password file", stderr.getvalue())
+            self.assertNotIn("secret", stderr.getvalue())
 
 
 if __name__ == "__main__":

@@ -7,7 +7,7 @@ import json
 from datetime import date, datetime
 from pathlib import Path
 
-from .share import LocalShare
+from .share import MAX_FILE_BYTES, LocalShare, ShareError
 from .schema import FOLDER_BY_TYPE, parse_front_matter, validate_document
 
 INDEX_KEYS = {"task": "tasks", "thread": "threads", "job": "jobs", "proposal": "proposals"}
@@ -69,6 +69,8 @@ def write_index(source) -> dict:
     existing = share.read("index.json")
     index = build_index(share)
     data = render_index(index)
+    if len(data) > MAX_FILE_BYTES:
+        raise ShareError("index.json exceeds the supported size limit")
     if existing is not None and existing.data == data:
         return index
     if existing is None:

@@ -6,9 +6,11 @@ See docs/slices/worker-1-webdav-reindex.md. The worker has no delete, move or cr
 from __future__ import annotations
 
 import base64
+import fcntl
 import hashlib
 import os
 import stat
+import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -40,7 +42,7 @@ class Document:
 
 
 def is_safe_name(name: str) -> bool:
-    return bool(name) and name not in (".", "..") and "/" not in name and "\\" not in name and "\x00" not in name
+    return bool(name) and name != "." and ".." not in name and "/" not in name and "\\" not in name and "\x00" not in name
 
 
 class LocalShare:
@@ -62,12 +64,24 @@ class LocalShare:
         return Document(data, "sha256:" + hashlib.sha256(data).hexdigest())
 
     def write(self, path: str, data: bytes, if_match: str | None = None, if_none_match: bool = False) -> None:
-        current = self.read(path)
-        if if_none_match and current is not None:
-            raise ConflictError(f"{path} already exists")
-        if if_match is not None and (current is None or current.etag != if_match):
-            raise ConflictError(f"{path} changed")
-        (self.root / path).write_bytes(data)
+        target = self.root / path
+        directory_fd = os.open(target.parent, os.O_RDONLY)
+        try:
+            fcntl.flock(directory_fd, fcntl.LOCK_EX)
+            current = self.read(path)
+            if if_none_match and current is not None:
+                raise ConflictError(f"{path} already exists")
+            if if_match is not None and (current is None or current.etag != if_match):
+                raise ConflictError(f"{path} changed")
+            with tempfile.TemporaryDirectory(prefix=".rct-", dir=target.parent) as tmp:
+                temporary = Path(tmp) / target.name
+                with temporary.open("xb") as output:
+                    if current is not None:
+                        os.fchmod(output.fileno(), stat.S_IMODE(target.stat().st_mode))
+                    output.write(data)
+                os.replace(temporary, target)
+        finally:
+            os.close(directory_fd)
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -131,6 +145,8 @@ class WebDavShare:
             tree = ET.fromstring(data)
         except ET.ParseError:
             raise ShareError(f"{self.host}: malformed listing") from None
+        if tree.tag != "{DAV:}multistatus":
+            raise ShareError(f"{self.host}: malformed listing")
         names = []
         for response in tree.iter("{DAV:}response"):
             href = response.findtext("{DAV:}href") or ""
@@ -156,7 +172,9 @@ class WebDavShare:
 
     def write(self, path: str, data: bytes, if_match: str | None = None, if_none_match: bool = False) -> None:
         headers = {"Content-Type": "application/json"}
-        if if_match:
+        if if_match is not None:
+            if not if_match.strip():
+                raise ShareError(f"{self.host}: missing ETag for {path}")
             headers["If-Match"] = if_match
         elif if_none_match:
             headers["If-None-Match"] = "*"
@@ -176,7 +194,7 @@ def share_from_env(env=None) -> WebDavShare:
     try:
         mode = password_file.stat().st_mode
         password = password_file.read_text(encoding="utf-8").strip()
-    except OSError:
+    except (OSError, UnicodeError):
         raise ConfigError("cannot read the password file") from None
     if mode & (stat.S_IRWXG | stat.S_IRWXO):
         raise ConfigError("the password file must not be accessible by group or others (chmod 600)")
