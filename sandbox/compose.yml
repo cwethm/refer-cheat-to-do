@@ -1,0 +1,135 @@
+# Throwaway end-to-end stack for the Nextcloud/Huginn/worker plan (slice S1).
+# Start it with ./run.sh; see README.md. Every credential here is a fixed throwaway that protects
+# nothing: every port binds to 127.0.0.1 and the stack is never meant to be exposed.
+#
+# Huginn and the LLM stub share the Nextcloud container's network namespace, so the worker reaches
+# Nextcloud at http://localhost/... (the worker refuses plain http to anything else) and the stub at
+# http://localhost:8089, with no worker code relaxed for the sandbox.
+name: rct-sandbox
+
+x-huginn: &huginn
+  # Official image pinned by digest (Huginn 0.3, Ubuntu 24.04, Python 3.12) plus the worker's venv.
+  build:
+    context: .
+    dockerfile: Dockerfile.huginn
+    additional_contexts:
+      worker: ../worker
+  image: rct-sandbox-huginn
+  network_mode: "service:nextcloud"
+  environment: &huginn-env
+    DATABASE_ADAPTER: mysql2
+    DATABASE_HOST: db
+    HUGINN_DATABASE_USERNAME: root
+    HUGINN_DATABASE_PASSWORD: sandbox-db-password
+    HUGINN_DATABASE_NAME: huginn
+    APP_SECRET_TOKEN: 1f6c0a0d3e5b7a92c4d8e1f30b5a6c7d8e9f01a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e
+    DOMAIN: localhost:3000
+    # Needed for the Shell Command agent. Sandbox only; the host runbook explains the trade-off.
+    ENABLE_INSECURE_AGENTS: "true"
+    SMTP_DOMAIN: sandbox.invalid
+    SMTP_SERVER: mailpit
+    SMTP_PORT: "1025"
+    SMTP_AUTHENTICATION: none
+    SMTP_ENABLE_STARTTLS_AUTO: "false"
+    EMAIL_FROM_ADDRESS: huginn@sandbox.invalid
+    SEED_USERNAME: admin
+    SEED_PASSWORD: sandbox-huginn-password
+    SEED_EMAIL: owner@sandbox.invalid
+    PYTHONDONTWRITEBYTECODE: "1"
+
+services:
+  nextcloud:
+    # Nextcloud 35.0.3 (the major version the owner's host runs).
+    image: nextcloud@sha256:04f8aab430ca662b0e59fcbf14ebe877fae8490947b93c91cfa9a9d0db16d4ed
+    ports:
+      - "127.0.0.1:${SANDBOX_NEXTCLOUD_PORT:-18080}:80"
+      - "127.0.0.1:${SANDBOX_HUGINN_PORT:-13000}:3000"
+      - "127.0.0.1:${SANDBOX_LLM_PORT:-18089}:8089"
+    environment:
+      SQLITE_DATABASE: nextcloud
+      NEXTCLOUD_ADMIN_USER: admin
+      NEXTCLOUD_ADMIN_PASSWORD: sandbox-admin-password
+      NEXTCLOUD_TRUSTED_DOMAINS: localhost 127.0.0.1
+    volumes:
+      - nextcloud:/var/www/html
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost/status.php | grep -q '\"installed\":true'"]
+      interval: 5s
+      timeout: 5s
+      retries: 120
+      start_period: 20s
+
+  db:
+    # MySQL 8.4 (the engine of the official Huginn compose example).
+    image: mysql@sha256:8c233bad33d520a7aae1c1e619c3a9775f4a1ba2d463d692fada04ec7f40be00
+    environment:
+      MYSQL_ROOT_PASSWORD: sandbox-db-password
+    volumes:
+      - db:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+      start_period: 10s
+
+  mailpit:
+    # Mailpit v1.34.0: an SMTP catcher; nothing it receives leaves the stack.
+    image: axllent/mailpit@sha256:23a2ef85bc50853ab3093645d1d64679afd8887e89da5e48a88940c172591a4e
+    ports:
+      - "127.0.0.1:${SANDBOX_MAIL_PORT:-18025}:8025"
+
+  huginn-web:
+    <<: *huginn
+    depends_on:
+      db:
+        condition: service_healthy
+      nextcloud:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+    volumes:
+      - rct-config:/etc/rct
+      - rct-state:/var/lib/rct
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs -o /dev/null http://localhost:3000/users/sign_in"]
+      interval: 5s
+      timeout: 5s
+      retries: 120
+      start_period: 30s
+
+  huginn-threaded:
+    # Runs the agents (Shell Command included), so the worker lives here.
+    <<: *huginn
+    command: /scripts/init bin/threaded.rb
+    depends_on:
+      huginn-web:
+        condition: service_healthy
+    volumes:
+      - ../worker:/opt/rct/worker:ro
+      - rct-config:/etc/rct
+      - rct-state:/var/lib/rct
+
+  llm:
+    # A stand-in for LocalAI that serves canned replies (see llm/server.py).
+    image: python@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+    network_mode: "service:nextcloud"
+    command: python /srv/server.py
+    depends_on:
+      nextcloud:
+        condition: service_healthy
+    volumes:
+      - ./llm:/srv:ro
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8089/v1/models', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  nextcloud:
+  db:
+  rct-config:
+  rct-state:

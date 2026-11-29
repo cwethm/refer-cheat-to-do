@@ -18,6 +18,7 @@ from rct.share import (
     MAX_FILE_BYTES,
     ConfigError,
     ConflictError,
+    FileTooLarge,
     LocalShare,
     ShareError,
     WebDavShare,
@@ -35,6 +36,7 @@ class StubServer:
     def __init__(self):
         self.files: dict[str, bytes] = {}
         self.versions: dict[str, int] = {}
+        self.content_types: dict[str, str | None] = {}
         self.log: list[tuple[str, str]] = []
         self.mode = "ok"
         self.extra_hrefs: list[str] = []
@@ -112,6 +114,10 @@ class StubServer:
                 match = self.headers.get("If-Match")
                 none_match = self.headers.get("If-None-Match")
                 exists = path in stub.files
+                if stub.mode == "no_folder":
+                    self._send(409)
+                    return
+                stub.content_types[path] = self.headers.get("Content-Type")
                 if stub.mode == "conflict" or (none_match == "*" and exists) or (
                     match is not None and (not exists or match != f'"v{stub.versions[path]}"')
                 ):
@@ -119,7 +125,8 @@ class StubServer:
                     return
                 stub.files[path] = data
                 stub.versions[path] = stub.versions.get(path, 0) + 1
-                self._send(204 if exists else 201)
+                headers = {} if stub.mode == "no_put_etag" else {"ETag": f'"v{stub.versions[path]}"'}
+                self._send(204 if exists else 201, headers=headers)
 
         self.httpd = HTTPServer(("127.0.0.1", 0), Handler)
         self.url = f"http://127.0.0.1:{self.httpd.server_port}/dav/files/bot"
@@ -188,8 +195,29 @@ class WebDavShareTest(unittest.TestCase):
 
     def test_oversize_file_rejected(self):
         self.stub.mode = "huge"
-        with self.assertRaises(ShareError):
+        with self.assertRaises(FileTooLarge):
             self.share.read("tasks/t-0001-x.md")
+
+    def test_write_returns_the_new_etag_and_sets_the_content_type(self):
+        etag = self.share.write("jobs/j-0004.md", b"---\n---\n", if_none_match=True)
+        self.assertEqual(etag, self.share.read("jobs/j-0004.md").etag)
+        self.assertEqual(self.stub.content_types["jobs/j-0004.md"], "text/markdown; charset=utf-8")
+        self.share.write("index.json", b"{}")
+        self.assertEqual(self.stub.content_types["index.json"], "application/json")
+
+    def test_write_without_an_etag_header_returns_none(self):
+        self.stub.mode = "no_put_etag"
+        self.assertIsNone(self.share.write("jobs/j-0004.md", b"x", if_none_match=True))
+
+    def test_creating_an_existing_file_is_a_conflict(self):
+        with self.assertRaises(ConflictError):
+            self.share.write("jobs/j-0001-thread-prompt.md", b"x", if_none_match=True)
+
+    def test_write_into_a_missing_folder_is_a_share_error(self):
+        self.stub.mode = "no_folder"
+        with self.assertRaises(ShareError) as caught:
+            self.share.write("proposals/p-0002.md", b"x", if_none_match=True)
+        self.assertIn("folder", str(caught.exception))
 
     def test_unsafe_listing_names_skipped_and_reported(self):
         self.stub.extra_hrefs = [

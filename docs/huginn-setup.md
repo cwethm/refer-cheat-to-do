@@ -1,31 +1,46 @@
-# Huginn setup: scheduled reindex (slice H1)
+# Huginn setup: scheduled worker (slices H1 and W2)
 
-Huginn only decides *when* to run. The worker's `poll` command decides whether anything changed
-and does the work (`docs/slices/huginn-1-scheduled-reindex.md`). If Huginn stops, the viewer keeps
-showing the last `index.json`.
+Huginn only decides *when* to run. The worker's commands decide whether anything needs doing and do
+the work: `poll` reindexes when a file changed, `act` carries out the owner's queued edits, accepts and
+rejects, and `run` asks LocalAI (`docs/slices/huginn-1-scheduled-reindex.md`,
+`docs/slices/worker-2-job-actions.md`). If Huginn stops, the viewer keeps showing the last `index.json`
+and queued jobs simply wait.
 
-Huginn option names below are from memory of Huginn's agent help. Each agent form has a help
-panel; if a name differs in your version, trust the panel and note the difference in this file.
+How much of this is proven: the agent options, event fields, JSONPath rule and digest email below
+were run against a real Huginn in the Docker sandbox (`sandbox/`, slice S1). Steps that touch the
+real host (systemd, YunoHost, the real Nextcloud login, the Huginn web form) are marked **host-only**:
+the sandbox cannot check them, so treat the first run on the host as the test. If an option name
+differs in your Huginn version, trust the agent's help panel and note the difference here.
 
 ## 1. What runs where
 
 Two servers are involved. The **automation host** runs Nextcloud and Huginn. The **app server** runs
 the CakePHP viewer. This slice installs the worker on the automation host, because Huginn can only
-run commands on its own host. The viewer needs no change: it already reads `index.json` from
-Nextcloud over WebDAV, so the two servers never talk to each other.
+run commands on its own host. The viewer reads `index.json` from Nextcloud over WebDAV, so the two
+servers never talk to each other.
+
+Since slice V2 the viewer also **writes**: Accept, Reject, Mark done, notes and questions each create one
+new file in the share's `jobs/` folder (see "Viewer write access" in section 8). The Nextcloud account
+the viewer uses (`SHARE_WEBDAV_USER`) must therefore be able to **edit the shared folder**, not only read it.
 
 ```
-Huginn Shell Command Agent  every 5 minutes
-   runs /opt/rct/worker/bin/rct-poll.sh   (no arguments, no event data)
-      reads /etc/rct/env                  (paths and URLs, no secrets)
-      python -m rct poll --webdav         (lists the share; reindexes only if an ETag changed)
-   emits an event: exit_status, output, errors
+Huginn Shell Command Agent  every 5 minutes     rct-poll.sh   reindex when an ETag changed
+Huginn Shell Command Agent  every minute        rct-act.sh    fast lane: edits, accept, reject (no model)
+Huginn Shell Command Agent  every 5 minutes     rct-run.sh    slow lane: one LocalAI job per run
+   each runs /opt/rct/worker/bin/<script>       (no arguments, no event data)
+      reads /etc/rct/env                        (paths and URLs, no secrets)
+      python -m rct <command> --webdav          (reindexes after any lane that changed something)
+   each emits an event: exit_status, output, errors
 Huginn Trigger Agent        keeps only exit_status > 1, writes a short message
 Huginn Email Digest Agent   hourly; sends one email only if failures are queued
 ```
 
-Exit codes: `0` ok or unchanged or busy, `1` ok but problems listed in the index (not an alert,
-see the viewer), `2` config error, `3` share unreachable or refused, `4` write conflict.
+Exit codes: `0` ok or unchanged or idle or busy, `1` ok but problems or a failed job are listed in the
+index (not an alert, see the viewer), `2` config error, `3` share or LocalAI unreachable or refused,
+`4` write conflict.
+
+The lanes use separate locks: a long `run` (the model can take minutes) never delays `act`, and a
+lane that finds its own lock held prints `busy` and exits `0`.
 
 ## 2. Automation host preparation (once)
 
@@ -96,18 +111,22 @@ sudo nano /etc/rct/env
 ```
 
 `rct-poll.sh` refuses an env file that is not owned by root or the running user, or that anyone
-else can write. Do not put the password in it.
+else can write. Do not put the password in it. The `RCT_LLM_*` lines are used by `run` and `extract`
+(section 10); `poll` and `act` ignore them. Set `RCT_LLM_TIMEOUT` (seconds, 5 to 7200) to the
+longest a model may take on this CPU-only machine.
 
 **5. Test it as the Huginn user before touching Huginn:**
 
 ```
 sudo -u huginn /opt/rct/worker/bin/rct-poll.sh; echo "exit $?"
 sudo -u huginn /opt/rct/worker/bin/rct-poll.sh; echo "exit $?"
+sudo -u huginn /opt/rct/worker/bin/rct-act.sh; echo "exit $?"
 ```
 
 The first run prints `indexed N record(s), M problem(s)` and exits `0`. The second prints
-`unchanged`. If either fails, fix it here; Huginn adds nothing that helps. A user with no login
-shell still works with `sudo -u`.
+`unchanged`, and `act` prints `idle`. If any fails, fix it here; Huginn adds nothing that helps. A user
+with no login shell still works with `sudo -u`. (If `sudo -u huginn` is refused for your login, open a
+root shell with `sudo su` first.)
 
 ## 3. Allow Shell Command agents
 
@@ -123,6 +142,13 @@ This is acceptable here because the command is one fixed path, no event data is 
 it, and only the owner can edit agents on a single-user host.
 Do not turn this on for a Huginn that other people can log in to.
 
+Huginn runs every agent check inside a delayed job that it treats as stuck after
+`DELAYED_JOB_MAX_RUNTIME` minutes (default `2`). A `run` that waits on a slow model can take longer
+than that. If model calls can exceed two minutes, set `DELAYED_JOB_MAX_RUNTIME` in the same `.env` to
+more than `RCT_LLM_TIMEOUT` in minutes and restart. The lane lock keeps a duplicate from running
+twice, but a killed run would leave its job `running` until its lease expires (twice `RCT_LLM_TIMEOUT`
+plus a margin), after which the next `run` retries it.
+
 ## 4. Email from Huginn (only for the digest)
 
 The Email Digest Agent needs SMTP in Huginn's own `.env` (`/var/www/huginn/.env`): `SMTP_DOMAIN`,
@@ -130,14 +156,26 @@ The Email Digest Agent needs SMTP in Huginn's own `.env` (`/var/www/huginn/.env`
 `SMTP_ENABLE_STARTTLS_AUTO` and `EMAIL_FROM_ADDRESS`. Restart Huginn afterwards. The mail goes to
 the address on your Huginn account unless the agent sets `recipients`.
 
-## 5. The three agents
+## 5. The five agents
 
-Create them in this order so each can pick the previous one as its source.
+**Fastest: import the scenario.** `sandbox/scenario.json` holds all five agents wired together, with
+the production paths (`/opt/rct/worker/bin/...`), so nothing needs retyping. In Huginn: Scenarios >
+Import, then upload that file (or paste the raw GitHub URL of `sandbox/scenario.json`). The same file
+imported headless in the sandbox, with Huginn's own `ScenarioImport`, created the five agents with the
+schedules below and ran them (verified). Clicking through the import form is **host-only**. Afterwards
+open each agent once and check that its help panel accepts the options.
 
-### 5.1 Shell Command Agent: "RCT poll"
+To build them by hand instead, create them in this order so each can pick the previous ones as its
+source. All three Shell Command agents have "Keep events for" set to **1 day**: they emit an event on
+every run, and the useful ones are failures.
 
-Schedule: **Every 5m**. Set "Keep events for" to **1 day**: this agent emits an event on every run
-(288 a day), and the useful ones are failures.
+### 5.1 Shell Command Agents: "RCT poll", "RCT act", "RCT run"
+
+| Agent | Schedule | `command` | What it does |
+| --- | --- | --- | --- |
+| RCT poll | Every 5m | `/opt/rct/worker/bin/rct-poll.sh` | reindexes when a file changed |
+| RCT act | Every 1m | `/opt/rct/worker/bin/rct-act.sh` | up to 20 queued edits, accepts and rejects, no model |
+| RCT run | Every 5m | `/opt/rct/worker/bin/rct-run.sh` | one LocalAI job: a thread question, then a waiting inbox job, then a new inbox note |
 
 ```json
 {
@@ -149,34 +187,44 @@ Schedule: **Every 5m**. Set "Keep events for" to **1 day**: this agent emits an 
 }
 ```
 
-`suppress_on_failure` must stay `false`, otherwise a failing run emits nothing and no alert can
-fire. Do not add `{{ }}` anywhere in `command`. If the script path is wrong, Huginn shows an error on
-the agent itself instead of an event, so also glance at the agents list now and then.
+Use the same options for the other two, changing only `command`. `suppress_on_failure` must stay
+`false`, otherwise a failing run emits nothing and no alert can fire. Do not add `{{ }}` anywhere in
+`command`. If the script path is wrong, Huginn shows an error on the agent itself instead of an event,
+so also glance at the agents list now and then.
 
-### 5.2 Trigger Agent: "RCT poll failed"
+`rct-extract.sh` (section 10) and `rct-decide.sh` are for a person at a shell and have no agent.
+`rct-decide.sh apply|reject p-0007` accepts or rejects one proposal at once, without the viewer; run
+it as the `huginn` user.
 
-Source: "RCT poll". Keep failures only (exit `2`, `3`, `4`); exit `0` and `1` are not alerts.
+### 5.2 Trigger Agent: "RCT worker failed"
+
+Sources: "RCT poll", "RCT act" and "RCT run". Keep failures only (exit `2`, `3`, `4`); exit `0` and `1`
+are not alerts (verified: `0`, `1` and an idle `run` emit nothing; `3` does).
 
 ```json
 {
   "expected_receive_period_in_days": "1",
   "keep_event": "false",
-  "message": "RCT poll failed (exit {{exit_status}}): {{errors}} {{output}}",
+  "message": "RCT worker failed (exit {{exit_status}}): {{command}} {{errors}} {{output}}",
   "rules": [
-    { "type": "field>value", "path": "exit_status", "value": "1" }
+    { "type": "field>value", "path": "$.exit_status", "value": "1" }
   ]
 }
 ```
 
+The rule `path` is JSONPath, so it must start with `$.`. A bare `exit_status` matches nothing and the
+agent then never fires. This was the one wrong option in the first version of this file.
+
 ### 5.3 Email Digest Agent: "RCT failure digest"
 
-Source: "RCT poll failed". Schedule: **Every 1h**. However many polls fail in an hour, you get one
-email, and none in an hour without failures.
+Source: "RCT worker failed". Schedule: **Every 1h**. However many runs fail in an hour, you get one
+email, and none in an hour without failures. The mail is queued in Huginn's job queue and can arrive
+a minute after the digest runs.
 
 ```json
 {
   "subject": "RCT worker: failures in the last hour",
-  "headline": "The viewer is showing the last good index. Each poll retries by itself.",
+  "headline": "The viewer is showing the last good index. Each run retries by itself.",
   "expected_receive_period_in_days": "1"
 }
 ```
@@ -189,18 +237,26 @@ cron mails you only stderr, which is where failures are written:
 
 ```
 */5 * * * * /opt/rct/worker/bin/rct-poll.sh > /dev/null
+* * * * * /opt/rct/worker/bin/rct-act.sh > /dev/null
+*/5 * * * * /opt/rct/worker/bin/rct-run.sh > /dev/null
 ```
 
-Put it in the crontab of the user that owns `/etc/rct/poll-password` and `/var/lib/rct`.
+Put them in the crontab of the user that owns `/etc/rct/poll-password` and `/var/lib/rct`. Cron has
+no failure digest; it mails you whatever the scripts write to stderr.
 
 ## 7. Smoke test (once)
 
-1. Run the poll twice by hand (section 2, step 5). Expect `indexed...`, then `unchanged`.
+1. Run the poll twice and `act` once by hand (section 2, step 5). Expect `indexed...`, `unchanged`, `idle`.
 2. In the Huginn agents list, run "RCT poll" once with "Run". Its event should show `exit_status: 0`
-   and `output: unchanged`.
+   and `output: unchanged`. Do the same for "RCT act" (`output: idle`).
 3. In Nextcloud, edit a task title and save. Within 5 minutes the new title shows in `/app`.
 4. Leave it idle for a few intervals. In Nextcloud, `index.json` > Versions must show no new version.
-5. Break it on purpose: in `/etc/rct/env` set `RCT_WEBDAV_URL=https://127.0.0.1:9/dav` (nothing
+   `act` and `run` on an empty queue write nothing and read no file bodies.
+5. Once the viewer's write actions are deployed: in `/app`, change a task's status. Within about a
+   minute the job turns `done` in the Queue and the new status shows. Add an inbox note
+   (`inbox/some-idea.md`), wait for "RCT run", and look for a pending proposal; accept it in the
+   viewer and `act` creates the task.
+6. Break it on purpose: in `/etc/rct/env` set `RCT_WEBDAV_URL=https://127.0.0.1:9/dav` (nothing
    listens there). The next poll exits `3` and the Trigger Agent emits a message. To avoid waiting
    an hour, run "RCT failure digest" once with "Run" and check the email arrives. Restore the URL;
    the next poll recovers by itself and no more emails follow. Do not break it with a wrong user or
@@ -215,7 +271,24 @@ Put it in the crontab of the user that owns `/etc/rct/poll-password` and `/var/l
   the way to republish if someone deletes `index.json` by hand.
 - A failed run does not update the state, so the next poll retries.
 - An edit made while a reindex runs is picked up one interval later.
-- A poll that starts while another still runs prints `busy` and exits `0`.
+- A poll that starts while another still runs prints `busy` and exits `0`. `act` and `run` have their
+  own locks, so a slow model call never blocks the fast lane.
+- A lane that changed something reindexes straight afterwards, so a job's new status shows in the
+  viewer without waiting for the next poll.
+- **Viewer write access.** The bot account needs **edit** rights on the shared folder: the worker
+  edits tasks, threads and proposals as the bot, and the viewer creates job files as the bot. The
+  viewer only ever creates new `jobs/j-NNNN.md` files, written so that an existing file is never
+  replaced, and never changes a task, thread, proposal or `index.json`. A viewer pointed at a
+  read-only share still shows everything, and each action fails with "the share is unavailable".
+- A viewer job waits in `jobs/` until a lane picks it up: Accept, Reject, Mark done and notes are
+  handled by `act` (about a minute), questions by `run` (up to one `run` interval plus the model's
+  time). The viewer's Queue view flags a job that waits much longer than that, which usually means
+  the lane's cron line or Huginn agent is not running.
+- Nextcloud's ETag has one-second granularity: two writes in the same second to one file keep the
+  same ETag, so a stale `If-Match` can be accepted if a person saves within the same second as the
+  worker's own write. The worker's conflict check is therefore best effort at that scale; it
+  protects against edits made seconds apart, not milliseconds apart. Verified on Nextcloud 35.0.3.
+- Nothing goes to a remote AI. `escalate` jobs are left queued until a later slice builds them.
 
 ## 9. Troubleshooting
 
@@ -234,6 +307,12 @@ Put it in the crontab of the user that owns `/etc/rct/poll-password` and `/var/l
 | `extract` says `unreachable or timed out` | Wrong `RCT_LLM_URL`, LocalAI down, or the model needs longer than `RCT_LLM_TIMEOUT` (it loads on the first request) |
 | `extract` says `status 500` or `backend not found` | LocalAI cannot load the model; check its Models and Backends pages, not the worker |
 | `extract` says the reply was invalid twice | The model ignores the format. Try `RCT_LLM_JSON_MODE=off`, or a model with an Instruct build |
+| `act` or `run` says `busy` every time | Another run holds the lane lock. Locks are released when a process ends, so look for a stuck `python -m rct` process with `ps`, or a Huginn job that never finishes |
+| A job stays `queued` | `act` or `run` is not scheduled, or the Trigger Agent is hiding a failure; run the wrapper by hand. `escalate` jobs stay queued by design |
+| A job is `failed` with `reason: stale` | The note a proposal was made from changed after the proposal was created, so accepting it would act on old text. Nothing was changed; the proposal is marked `stale`. Run the inbox note again |
+| A job is `failed` with `reason: conflict` | The target file kept changing while the worker tried to write it (two attempts). Nothing was lost; retry from the viewer |
+| A job is `failed` with `reason: invalid job` | The job file's front matter is wrong or it names an unknown kind; the index lists it under `problems` |
+| `run` exits `3` and the job keeps retrying | LocalAI is down or the model is not loaded; after 3 attempts the job is marked `failed` with `reason: gave up after 3 attempts` |
 
 ## 10. Comparing LocalAI models (dry run)
 

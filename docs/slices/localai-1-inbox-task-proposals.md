@@ -102,7 +102,10 @@ LocalAI runs alone on a separate machine: 8 CPU cores, 23 GB RAM, no GPU, 551 GB
    `pending` and its note hash still matches, **allocates the task id now** (highest existing + 1
    under the worker lock), writes `tasks/<id>-<slug>.md` with `If-None-Match: *`, then marks the
    proposal `accepted` with `result_id`/`result_etag`. A reply of "already exists" marks it
-   `stale`, never overwritten. `reject` marks it `rejected`. Both are idempotent.
+   `stale`, never overwritten. `reject` marks it `rejected`. Both are idempotent. *Amended by W2
+   (`docs/slices/worker-2-job-actions.md`): the apply is made idempotent by recording `result_id`
+   before the write, job and proposal files are named by id only, and the viewer asks for apply and
+   reject through job files carried out by `act`. The commands stay available on the host.*
 7. **Huginn.** One more Shell Command Agent, "RCT run", every 5 minutes, running a fixed wrapper
    `worker/bin/rct-run.sh` (same rules as `rct-poll.sh`: root-owned env file, fixed path, no
    `{{ }}`). `poll` stays fast and never calls the model; the two agents never block each other.

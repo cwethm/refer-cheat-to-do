@@ -1,0 +1,22 @@
+# syntax=docker/dockerfile:1
+# The official Huginn image (pinned by digest) with the worker's Python environment added, laid out
+# exactly as on the production host: /opt/rct/worker (mounted from the repo), /opt/rct/venv,
+# /etc/rct/env and /var/lib/rct.
+FROM ghcr.io/huginn/huginn-single-process@sha256:d87457fd868c28b3a07149299398626cf6f1078246c389ceea229e4688ea052a
+
+USER root
+COPY --from=worker requirements.txt /tmp/rct-requirements.txt
+# The image ships Python without ensurepip, so the venv package is installed first (the host
+# needs the same: apt install python3-venv).
+RUN apt-get update -qq \
+ && apt-get install -y -qq --no-install-recommends python3.12-venv \
+ && rm -rf /var/lib/apt/lists/* \
+ && python3 -m venv /opt/rct/venv \
+ && /opt/rct/venv/bin/pip install --no-cache-dir -r /tmp/rct-requirements.txt \
+ && rm /tmp/rct-requirements.txt \
+ && install -d -m 755 /etc/rct \
+ && install -d -o 1001 -g 0 -m 700 /var/lib/rct \
+ && install -o 1001 -g 0 -m 600 /dev/null /etc/rct/poll-password
+# /etc/rct/env (root-owned, not writable by others, as the wrappers require) and the app password
+# are installed at run time by `e2e.py setup`, so the volume never holds stale copies.
+USER 1001

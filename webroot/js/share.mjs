@@ -1,15 +1,24 @@
 /**
- * Read-only views over the Nextcloud share (slice V1).
+ * Views over the Nextcloud share (slices V1 and V2).
  *
  * The share is untrusted text. Everything is inserted through `textContent`; Markdown and
  * exchange markers are parsed into plain data first and never emitted as HTML.
+ *
+ * The only write is a request to create a job file (`POST /api/share/jobs`). A job is
+ * queued, not done: nothing here claims a result until the worker has reindexed the share.
  */
 
 export const SHARE_INDEX_URL = '/api/share/index';
+export const SHARE_JOBS_URL = '/api/share/jobs';
 export const SHARE_ID_PATTERN = /^(th|t|j|p)-\d{4,}$/;
 export const ACTIVE_TASK_STATUSES = ['open', 'doing'];
 export const ACTIVE_THREAD_STATUSES = ['active', 'parked'];
-export const SHARE_VIEWS = ['share-tasks', 'share-threads', 'share-search', 'share-proposals'];
+export const SHARE_VIEWS = ['share-tasks', 'share-threads', 'share-search', 'share-proposals', 'share-queue'];
+export const NOTE_MAX_LENGTH = 2000;
+export const PROMPT_MAX_LENGTH = 4000;
+export const QUEUE_RECENT_DAYS = 14;
+export const QUEUE_REFRESH_MS = 20000;
+export const QUEUE_OVERDUE_MINUTES = 10;
 
 const MARKER_PATTERN = /<!--\s*rct:(\w+)\b([^>]*?)-->/g;
 
@@ -81,6 +90,307 @@ export function searchIndex(index, query) {
 
         return haystack.some((value) => value.toLowerCase().includes(needle));
     });
+}
+
+const PROPOSAL_ID = /^p-\d{4,}$/;
+const TASK_ID = /^t-\d{4,}$/;
+const THREAD_ID = /^th-\d{4,}$/;
+const TASK_STATUSES = ['open', 'doing', 'done', 'dropped'];
+const THREAD_STATUSES = ['active', 'parked', 'closed'];
+const ACTIVE_JOB_STATES = ['queued', 'running'];
+const DAY_MS = 24 * 3600 * 1000;
+
+/**
+ * The text of a note or question as the server will keep it: newlines normalised, control
+ * characters other than newline and tab removed, surrounding whitespace trimmed.
+ */
+export function cleanJobText(value) {
+    return String(value ?? '')
+        .replace(/\r\n?/g, '\n')
+        .replace(/\p{Cc}/gu, (character) => (character === '\n' || character === '\t' ? character : ''))
+        .trim();
+}
+
+/** Why a note ('note') or a question ('prompt') cannot be sent, or an empty string. */
+export function jobTextProblem(value, kind) {
+    const prompt = kind === 'prompt';
+    const noun = prompt ? 'question' : 'note';
+    const limit = prompt ? PROMPT_MAX_LENGTH : NOTE_MAX_LENGTH;
+    const length = [...cleanJobText(value)].length;
+    if (length === 0) {
+        return `Write a ${noun} first.`;
+    }
+    if (length > limit) {
+        return `Keep the ${noun} to ${limit.toLocaleString('en-US')} characters or fewer; it is ${length.toLocaleString('en-US')}.`;
+    }
+
+    return '';
+}
+
+function requireId(pattern, id, what) {
+    if (typeof id !== 'string' || !pattern.test(id)) {
+        throw new Error(`That is not a valid ${what} id.`);
+    }
+
+    return id;
+}
+
+/** The request body that asks the worker to apply a pending proposal. */
+export function applyRequest(proposalId) {
+    return { kind: 'apply', target: requireId(PROPOSAL_ID, proposalId, 'proposal') };
+}
+
+/** The request body that asks the worker to reject a pending proposal. */
+export function rejectRequest(proposalId) {
+    return { kind: 'reject', target: requireId(PROPOSAL_ID, proposalId, 'proposal') };
+}
+
+/** The request body that changes a task's or thread's status from one value to another. */
+export function statusRequest(targetId, from, to) {
+    const task = typeof targetId === 'string' && TASK_ID.test(targetId);
+    if (!task) {
+        requireId(THREAD_ID, targetId, 'task or thread');
+    }
+    const allowed = task ? TASK_STATUSES : THREAD_STATUSES;
+    if (!allowed.includes(from) || !allowed.includes(to)) {
+        throw new Error('That is not a valid status.');
+    }
+    if (from === to) {
+        throw new Error('The status is already that.');
+    }
+
+    return { kind: 'edit', target: targetId, action: 'set_status', from, to };
+}
+
+/** The request body that appends a note to a task or thread. */
+export function noteRequest(targetId, text) {
+    if (typeof targetId !== 'string' || !(TASK_ID.test(targetId) || THREAD_ID.test(targetId))) {
+        throw new Error('That is not a valid task or thread id.');
+    }
+    const problem = jobTextProblem(text, 'note');
+    if (problem !== '') {
+        throw new Error(problem);
+    }
+
+    return { kind: 'edit', target: targetId, action: 'append_note', text: cleanJobText(text) };
+}
+
+/** The request body that puts a question to the local AI about a thread. */
+export function promptRequest(threadId, text) {
+    requireId(THREAD_ID, threadId, 'thread');
+    const problem = jobTextProblem(text, 'prompt');
+    if (problem !== '') {
+        throw new Error(problem);
+    }
+
+    return { kind: 'prompt', target: threadId, text: cleanJobText(text) };
+}
+
+/** The one status change offered for a task: finish it, or reopen it. Null when none applies. */
+export function taskStatusAction(status) {
+    if (ACTIVE_TASK_STATUSES.includes(status)) {
+        return { to: 'done', label: 'Mark done' };
+    }
+
+    return status === 'done' || status === 'dropped' ? { to: 'open', label: 'Reopen' } : null;
+}
+
+/** What the person is told right after a request was queued. */
+export function queuedNotice(request, jobId) {
+    const id = typeof jobId === 'string' && jobId !== '' ? ` as ${jobId}` : '';
+    if (request.kind === 'prompt') {
+        return `Queued${id}, not answered yet. The local AI usually needs a few minutes; its answer will appear under Proposals.`;
+    }
+
+    return `Queued${id}, not done yet. The worker usually picks it up within about two minutes.`;
+}
+
+const jobNumber = (job) => Number.parseInt(textOf(job?.id).slice(2), 10) || 0;
+
+/** Jobs from the index plus the ones queued in this page; the index wins once it lists a job. */
+export function mergeJobs(indexJobs, localJobs = []) {
+    const known = new Set();
+    const merged = [];
+    for (const job of [...list(indexJobs), ...list(localJobs)]) {
+        if (!known.has(job.id)) {
+            known.add(job.id);
+            merged.push(job);
+        }
+    }
+
+    return merged.sort((a, b) => jobNumber(b) - jobNumber(a));
+}
+
+/** The jobs that concern one record, newest first. */
+export function jobsForTarget(jobs, targetId) {
+    return list(jobs).filter((job) => job.target === targetId).sort((a, b) => jobNumber(b) - jobNumber(a));
+}
+
+/** queued, running, done or failed; anything else the worker may one day write is 'unknown'. */
+export function jobState(job) {
+    return ['queued', 'running', 'done', 'failed'].includes(job?.status) ? job.status : 'unknown';
+}
+
+export const isActiveJob = (job) => ACTIVE_JOB_STATES.includes(jobState(job));
+
+/** What the job does, in words. */
+export function jobKindLabel(job) {
+    if (job?.kind === 'edit') {
+        return { set_status: 'Change status', append_note: 'Add a note' }[job.action] ?? 'Edit';
+    }
+
+    return {
+        apply: 'Accept proposal',
+        reject: 'Reject proposal',
+        prompt: 'Ask local AI',
+        escalate: 'Escalate to remote AI',
+        inbox: 'Inbox note',
+    }[job?.kind] ?? 'Job';
+}
+
+/** The job's state, with the worker's reason when it gave one. */
+export function jobStatusLabel(job) {
+    const state = jobState(job);
+    const reason = textOf(job?.reason).trim();
+    if (state === 'failed') {
+        return reason === '' ? 'Failed' : `Failed: ${reason}`;
+    }
+    if (state === 'done') {
+        return reason === '' ? 'Done' : `Done (${reason})`;
+    }
+    if (state === 'unknown') {
+        return textOf(job?.status) || 'Unknown';
+    }
+
+    return state === 'queued' ? 'Queued' : 'Running';
+}
+
+const REQUEST_NAMES = {
+    apply: 'Accept',
+    reject: 'Reject',
+    prompt: 'Question',
+    escalate: 'Escalation',
+    inbox: 'Inbox note',
+};
+
+/** One line for a record's detail, such as "Accept requested (j-0310)". */
+export function requestStateText(job) {
+    const name = job?.kind === 'edit'
+        ? ({ set_status: 'Status change', append_note: 'Note' }[job.action] ?? 'Edit')
+        : (REQUEST_NAMES[job?.kind] ?? 'Job');
+    const id = textOf(job?.id) === '' ? '' : ` (${job.id})`;
+    const state = jobState(job);
+    const reason = textOf(job?.reason).trim();
+    if (state === 'queued') {
+        return `${name} requested${id}`;
+    }
+    if (state === 'running') {
+        return `${name} in progress${id}`;
+    }
+    if (state === 'done') {
+        return `${name} done${reason === '' ? '' : `, ${reason}`}${id}`;
+    }
+    if (state === 'failed') {
+        return `${name} failed${reason === '' ? '' : `: ${reason}`}${id}`;
+    }
+
+    return `${name} ${textOf(job?.status) || 'unknown'}${id}`;
+}
+
+function jobTime(job, field) {
+    const time = Date.parse(textOf(job?.[field]));
+
+    return Number.isNaN(time) ? null : time;
+}
+
+/** "5 min ago", or an empty string when the time is unknown. */
+export function formatAge(value, now = Date.now()) {
+    const time = Date.parse(textOf(value));
+    if (Number.isNaN(time)) {
+        return '';
+    }
+    const minutes = Math.floor((now - time) / 60000);
+    if (minutes < 1) {
+        return 'just now';
+    }
+    if (minutes < 60) {
+        return `${minutes} min ago`;
+    }
+    if (minutes < 24 * 60) {
+        return `${Math.floor(minutes / 60)} h ago`;
+    }
+
+    return `${Math.floor(minutes / (24 * 60))} d ago`;
+}
+
+/** "created 5 min ago" for a job still queued, "updated 2 h ago" for one that has moved on. */
+export function jobAgeText(job, now = Date.now()) {
+    const queued = job?.status === 'queued';
+    const age = formatAge(queued ? job?.created : (job?.updated || job?.created), now);
+
+    return age === '' ? '' : `${queued ? 'created' : 'updated'} ${age}`;
+}
+
+/** A queued job nobody has picked up for a while: the worker may be stuck. */
+export function isOverdue(job, now = Date.now(), minutes = QUEUE_OVERDUE_MINUTES) {
+    const created = jobTime(job, 'created');
+
+    return job?.status === 'queued' && created !== null && now - created > minutes * 60000;
+}
+
+const QUEUE_ORDER = { failed: 0, running: 1, queued: 2, unknown: 3, done: 4 };
+
+/**
+ * Jobs the Queue shows: everything not finished, plus finished jobs from the last 14 days.
+ * Failed first, then running, queued and done, newest first within each.
+ */
+export function queueJobs(jobs, now = Date.now(), days = QUEUE_RECENT_DAYS) {
+    const cutoff = now - days * DAY_MS;
+
+    return list(jobs)
+        .filter((job) => {
+            if (jobState(job) !== 'done') {
+                return true;
+            }
+            const finished = jobTime(job, 'updated') ?? jobTime(job, 'created');
+
+            return finished === null || finished >= cutoff;
+        })
+        .sort((a, b) => QUEUE_ORDER[jobState(a)] - QUEUE_ORDER[jobState(b)] || jobNumber(b) - jobNumber(a));
+}
+
+/** "1 failed, 2 queued" in the order that matters most. */
+export function queueSummary(jobs) {
+    const counts = {};
+    for (const job of jobs) {
+        counts[jobState(job)] = (counts[jobState(job)] ?? 0) + 1;
+    }
+    const parts = ['failed', 'running', 'queued', 'unknown', 'done']
+        .filter((state) => counts[state] > 0)
+        .map((state) => `${counts[state]} ${state === 'unknown' ? 'other' : state}`);
+
+    return parts.length === 0 ? 'No jobs' : parts.join(', ');
+}
+
+/** The record a job concerns: its title and id when the index has the title, else the id. */
+export function targetLabel(index, targetId) {
+    const record = [...list(index?.tasks), ...list(index?.threads), ...list(index?.proposals)]
+        .find((item) => item.id === targetId);
+    const title = textOf(record?.title);
+
+    return title === '' ? textOf(targetId) : `${title} (${targetId})`;
+}
+
+/** A job as the client knows it right after the server accepted the request. */
+export function queuedJob(response, request, now = Date.now()) {
+    return {
+        id: textOf(response?.id),
+        kind: textOf(response?.kind) || request.kind,
+        target: request.target,
+        ...(request.action === undefined ? {} : { action: request.action }),
+        status: textOf(response?.status) || 'queued',
+        created: new Date(now).toISOString(),
+    };
 }
 
 function parseAttributes(raw) {
@@ -324,6 +634,21 @@ export function renderBody(container, body, isThread) {
 
 const TYPE_LABELS = { task: 'Task', thread: 'Thread', proposal: 'Proposal' };
 
+/** task, thread or proposal, from the record's type or, failing that, its id. */
+export function recordKind(record, id = '') {
+    if (Object.hasOwn(TYPE_LABELS, record?.type)) {
+        return record.type;
+    }
+    const source = textOf(record?.id) || id;
+
+    return source.startsWith('th-') ? 'thread' : source.startsWith('t-') ? 'task' : source.startsWith('p-') ? 'proposal' : '';
+}
+
+/** "12 of 2,000 characters" for a note or question being typed. */
+export function countText(value, limit) {
+    return `${[...cleanJobText(value)].length.toLocaleString('en-US')} of ${Number(limit).toLocaleString('en-US')} characters`;
+}
+
 function metaLine(record) {
     const parts = [TYPE_LABELS[record.type] ?? 'Record', record.id];
     if (record.status) {
@@ -348,6 +673,12 @@ function metaLine(record) {
  */
 export function createShareViews({ requestApi, onError }) {
     const requests = { index: 0, record: 0 };
+    // Jobs queued from this page, until the index lists them. Kept in memory only.
+    const localJobs = [];
+    // The record open in each view's detail, and the views with a request in flight.
+    const current = {};
+    const busy = new Set();
+    let queueTimer = null;
     const filters = {
         'share-tasks': { status: '', tag: '' },
         'share-threads': { status: '', tag: '' },
@@ -358,14 +689,22 @@ export function createShareViews({ requestApi, onError }) {
     const panel = (view) => document.getElementById(`${view}-view`);
     const part = (view, name) => panel(view).querySelector(`[data-share-${name}]`);
 
-    function showViewError(view, error) {
+    function stopQueueRefresh() {
+        clearInterval(queueTimer);
+        queueTimer = null;
+    }
+
+    function showViewError(view, error, { keepList = false } = {}) {
         if (error.status === 401) {
+            stopQueueRefresh();
             onError(error);
             return;
         }
-        part(view, 'list').replaceChildren();
-        part(view, 'empty').hidden = true;
-        part(view, 'summary').textContent = '';
+        if (!keepList) {
+            part(view, 'list').replaceChildren();
+            part(view, 'empty').hidden = true;
+            part(view, 'summary').textContent = '';
+        }
         const message = part(view, 'error');
         message.querySelector('[data-share-error-text]').textContent = error.message
             || 'The share could not be read.';
@@ -373,7 +712,121 @@ export function createShareViews({ requestApi, onError }) {
     }
 
     function hideDetail(view) {
-        part(view, 'detail').hidden = true;
+        const detail = part(view, 'detail');
+        if (detail) {
+            detail.hidden = true;
+        }
+        current[view] = null;
+    }
+
+    const allJobs = () => mergeJobs(index?.jobs, localJobs);
+
+    function setActionMessage(view, name, text) {
+        const element = part(view, name);
+        element.textContent = text;
+        element.hidden = text === '';
+    }
+
+    function setGroup(view, name, visible) {
+        panel(view).querySelector(`[data-share-action-group="${name}"]`).hidden = !visible;
+    }
+
+    /** Show the actions that fit the open record, and the jobs already queued for it. */
+    function renderActions(view) {
+        const root = part(view, 'actions');
+        const record = current[view];
+        if (!record) {
+            root.hidden = true;
+            return;
+        }
+
+        const jobs = jobsForTarget(allJobs(), record.id);
+        const waiting = (matches) => busy.has(view) || jobs.some((job) => isActiveJob(job) && matches(job));
+        const statusAction = record.kind === 'task' ? taskStatusAction(record.status) : null;
+        const proposal = record.kind === 'proposal' && record.status === 'pending';
+
+        setGroup(view, 'proposal', proposal);
+        for (const button of root.querySelectorAll('[data-share-action="apply"], [data-share-action="reject"]')) {
+            button.disabled = waiting((job) => job.kind === 'apply' || job.kind === 'reject');
+        }
+        setGroup(view, 'status', statusAction !== null);
+        const statusButton = root.querySelector('[data-share-action="status"]');
+        if (statusAction !== null) {
+            statusButton.textContent = statusAction.label;
+            statusButton.disabled = waiting((job) => job.kind === 'edit' && job.action === 'set_status');
+        }
+        const noteForm = part(view, 'note-form');
+        noteForm.hidden = record.kind === 'proposal';
+        noteForm.querySelector('button[type="submit"]').disabled = busy.has(view);
+        const promptForm = part(view, 'prompt-form');
+        promptForm.hidden = record.kind !== 'thread';
+        promptForm.querySelector('button[type="submit"]').disabled = busy.has(view);
+
+        const recent = jobs.slice(0, 5);
+        const jobList = part(view, 'record-jobs');
+        jobList.replaceChildren(...recent.map((job) => {
+            const item = make('li', jobState(job) === 'failed' ? 'share-job is-failed' : 'share-job');
+            const age = jobAgeText(job);
+            item.textContent = age === '' ? requestStateText(job) : `${requestStateText(job)} · ${age}`;
+
+            return item;
+        }));
+        jobList.hidden = recent.length === 0;
+
+        root.hidden = record.kind === 'proposal' && !proposal && recent.length === 0;
+    }
+
+    function resetActions(view) {
+        setActionMessage(view, 'action-status', '');
+        setActionMessage(view, 'action-error', '');
+        for (const field of panel(view).querySelectorAll('[data-share-note-text], [data-share-prompt-text]')) {
+            field.value = '';
+        }
+        for (const count of panel(view).querySelectorAll('[data-share-count]')) {
+            count.textContent = countText('', count.dataset.shareCount);
+        }
+    }
+
+    /**
+     * Send one job request for the open record. The in-flight flag is set before anything is
+     * awaited, so a second tap while the first is travelling does nothing.
+     */
+    async function sendJob(view, build, afterQueued = () => {}) {
+        const record = current[view];
+        if (!record || busy.has(view)) {
+            return;
+        }
+        setActionMessage(view, 'action-status', '');
+        setActionMessage(view, 'action-error', '');
+        let request;
+        try {
+            request = build(record);
+        } catch (error) {
+            setActionMessage(view, 'action-error', error.message);
+            return;
+        }
+
+        busy.add(view);
+        renderActions(view);
+        try {
+            const created = await requestApi(SHARE_JOBS_URL, { method: 'POST', body: JSON.stringify(request) });
+            const job = queuedJob(created, request);
+            localJobs.unshift(job);
+            localJobs.length = Math.min(localJobs.length, 50);
+            if (current[view]?.id === record.id) {
+                afterQueued();
+                setActionMessage(view, 'action-status', queuedNotice(request, job.id));
+            }
+        } catch (error) {
+            if (error.status === 401) {
+                onError(error);
+            } else {
+                setActionMessage(view, 'action-error', error.message || 'The request could not be queued. Try again.');
+            }
+        } finally {
+            busy.delete(view);
+            renderActions(view);
+        }
     }
 
     async function openRecord(view, id) {
@@ -416,6 +869,9 @@ export function createShareViews({ requestApi, onError }) {
         const body = detail.querySelector('[data-share-detail-body]');
         body.replaceChildren();
         renderBody(body, textOf(result.body), record.type === 'thread');
+        current[view] = { id: textOf(record.id) || id, kind: recordKind(record, id), status: textOf(record.status) };
+        resetActions(view);
+        renderActions(view);
         detail.hidden = false;
         detail.querySelector('h3').focus();
     }
@@ -477,9 +933,45 @@ export function createShareViews({ requestApi, onError }) {
         }
     }
 
+    function renderQueueItem(job, now) {
+        const state = jobState(job);
+        const item = make('li', state === 'failed' ? 'record-item is-failed' : 'record-item');
+        const heading = make('div', 'record-heading');
+        heading.append(make('h3', '', jobKindLabel(job)), make('span', `job-state is-${state}`, jobStatusLabel(job)));
+        item.append(heading, make('p', 'record-description', [targetLabel(index, job.target), job.id].filter(Boolean).join(' · ')));
+        const notes = [jobAgeText(job, now)];
+        if (isOverdue(job, now)) {
+            notes.push('still waiting; the worker may not be running');
+        }
+        const line = notes.filter(Boolean).join(' · ');
+        if (line !== '') {
+            item.append(make('p', 'record-description', line));
+        }
+
+        return item;
+    }
+
+    function renderQueue(view) {
+        const now = Date.now();
+        const jobs = queueJobs(allJobs(), now);
+        part(view, 'error').hidden = true;
+        const summary = part(view, 'summary');
+        const text = queueSummary(jobs);
+        if (summary.textContent !== text) {
+            summary.textContent = text;
+        }
+        const empty = part(view, 'empty');
+        empty.textContent = 'No jobs are queued, running or recently finished.';
+        empty.hidden = jobs.length > 0;
+        part(view, 'list').replaceChildren(...jobs.map((job) => renderQueueItem(job, now)));
+        part(view, 'refreshed').textContent = `Checked ${new Date(now).toLocaleTimeString()}`;
+    }
+
     function render(view) {
         problemCount(view);
-        if (view === 'share-tasks') {
+        if (view === 'share-queue') {
+            renderQueue(view);
+        } else if (view === 'share-tasks') {
             fillTagSelect(view, list(index.tasks));
             const items = activeTasks(index, filters[view]);
             renderList(view, items, 'No active tasks match.', `${items.length} active task${items.length === 1 ? '' : 's'}`);
@@ -499,14 +991,14 @@ export function createShareViews({ requestApi, onError }) {
         }
     }
 
-    async function load(view) {
+    async function load(view, { quiet = false } = {}) {
         const token = (requests.index += 1);
         let data;
         try {
             data = await requestApi(SHARE_INDEX_URL);
         } catch (error) {
             if (token === requests.index) {
-                showViewError(view, error);
+                showViewError(view, error, { keepList: quiet });
             }
             return;
         }
@@ -518,18 +1010,77 @@ export function createShareViews({ requestApi, onError }) {
         render(view);
     }
 
+    /** Poll the index while the Queue is on screen; the timer ends itself once it is not. */
+    function startQueueRefresh() {
+        if (queueTimer !== null) {
+            return;
+        }
+        queueTimer = setInterval(() => {
+            if (panel('share-queue').closest('[hidden]') !== null) {
+                stopQueueRefresh();
+            } else if (!document.hidden) {
+                void load('share-queue', { quiet: true });
+            }
+        }, QUEUE_REFRESH_MS);
+    }
+
+    function runAction(view, name) {
+        if (name === 'apply') {
+            void sendJob(view, (record) => applyRequest(record.id));
+        } else if (name === 'reject') {
+            void sendJob(view, (record) => rejectRequest(record.id));
+        } else if (name === 'status') {
+            void sendJob(view, (record) => {
+                const next = taskStatusAction(record.status);
+                if (next === null) {
+                    throw new Error('This task has no status to change.');
+                }
+
+                return statusRequest(record.id, record.status, next.to);
+            });
+        }
+    }
+
     function bind() {
         for (const view of SHARE_VIEWS) {
             const root = panel(view);
             root.addEventListener('click', (event) => {
                 const target = event.target.closest('[data-share-open]');
+                const action = event.target.closest('[data-share-action]');
                 if (target) {
                     void openRecord(view, target.dataset.shareOpen);
-                } else if (event.target.closest('[data-share-retry]')) {
+                } else if (action) {
+                    runAction(view, action.dataset.shareAction);
+                } else if (event.target.closest('[data-share-retry], [data-share-refresh]')) {
                     void load(view);
                 } else if (event.target.closest('[data-share-close]')) {
                     hideDetail(view);
                 }
+            });
+            root.addEventListener('input', (event) => {
+                const form = event.target.closest('[data-share-note-form], [data-share-prompt-form]');
+                if (form) {
+                    const count = form.querySelector('[data-share-count]');
+                    count.textContent = countText(event.target.value, count.dataset.shareCount);
+                }
+            });
+            root.addEventListener('submit', (event) => {
+                const form = event.target.closest('[data-share-note-form], [data-share-prompt-form]');
+                if (!form) {
+                    return;
+                }
+                event.preventDefault();
+                const field = form.querySelector('textarea');
+                const note = form.matches('[data-share-note-form]');
+                void sendJob(
+                    view,
+                    (record) => (note ? noteRequest(record.id, field.value) : promptRequest(record.id, field.value)),
+                    () => {
+                        field.value = '';
+                        const count = form.querySelector('[data-share-count]');
+                        count.textContent = countText('', count.dataset.shareCount);
+                    },
+                );
             });
             root.addEventListener('change', (event) => {
                 const filter = event.target.dataset?.shareFilter;
@@ -548,5 +1099,11 @@ export function createShareViews({ requestApi, onError }) {
         });
     }
 
-    return { bind, loaders: Object.fromEntries(SHARE_VIEWS.map((view) => [view, () => load(view)])) };
+    const loaders = Object.fromEntries(SHARE_VIEWS.map((view) => [view, () => load(view)]));
+    loaders['share-queue'] = async () => {
+        await load('share-queue');
+        startQueueRefresh();
+    };
+
+    return { bind, loaders };
 }

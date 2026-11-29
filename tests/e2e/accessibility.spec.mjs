@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { expect, test } from '@playwright/test';
 import { account } from './environment.mjs';
+import { addPendingProposal, resetShare } from './share-fixture.mjs';
 
 const require = createRequire(import.meta.url);
 const axeSource = readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
@@ -41,6 +42,10 @@ function describeViolations(results) {
 }
 
 test.describe('accessibility', () => {
+    test.afterEach(async () => {
+        await resetShare();
+    });
+
     test('the sign-in view has no WCAG A/AA violations', async ({ page }) => {
         await page.goto('/app');
         await expect(page.locator('#login-panel')).toBeVisible();
@@ -53,6 +58,33 @@ test.describe('accessibility', () => {
         test(`the ${view} view has no WCAG A/AA violations`, async ({ page }) => {
             await signIn(page);
             await openView(page, view);
+
+            const results = await audit(page);
+            expect(describeViolations(results), describeViolations(results)).toBe('');
+        });
+    }
+
+    for (const view of ['Active tasks', 'Research threads', 'Proposals', 'Queue']) {
+        test(`the ${view} share view has no WCAG A/AA violations`, async ({ page }) => {
+            await resetShare();
+            await addPendingProposal();
+            await signIn(page);
+            await openView(page, view);
+            await expect(page.locator('.view-panel:not([hidden]) [data-share-list] > li').first()).toBeVisible();
+
+            const results = await audit(page);
+            expect(describeViolations(results), describeViolations(results)).toBe('');
+        });
+    }
+
+    for (const [view, record] of [['Active tasks', 'Draft community meeting agenda'], ['Research threads', 'Mutual aid models'], ['Proposals', 'p-0002']]) {
+        test(`an open ${view} record with its write actions has no WCAG A/AA violations`, async ({ page }) => {
+            await resetShare();
+            await addPendingProposal();
+            await signIn(page);
+            await openView(page, view);
+            await page.getByRole('button', { name: `Open ${record}`, exact: true }).click();
+            await expect(page.locator('.view-panel:not([hidden]) [data-share-actions]')).toBeVisible();
 
             const results = await audit(page);
             expect(describeViolations(results), describeViolations(results)).toBe('');
@@ -140,7 +172,7 @@ test.describe('responsive layout', () => {
             await page.setViewportSize({ width, height: 900 });
             await signIn(page);
 
-            for (const view of ['Today', 'ToDos', 'Projects', 'Notebooks', 'Libraries', 'Reference', 'Review', 'Activity', 'Collaboration', 'Account']) {
+            for (const view of ['Today', 'ToDos', 'Projects', 'Notebooks', 'Libraries', 'Reference', 'Review', 'Activity', 'Collaboration', 'Account', 'Queue']) {
                 await openView(page, view);
                 const overflow = await page.evaluate(() => ({
                     scrollWidth: document.documentElement.scrollWidth,
