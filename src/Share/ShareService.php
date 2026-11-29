@@ -29,26 +29,54 @@ class ShareService
      */
     public static function fromConfig(?Client $client = null): self
     {
-        $config = (array)Configure::read('Share');
-        if (($config['source'] ?? 'local') === 'webdav') {
-            $passwordFile = (string)($config['password_file'] ?? '');
-            $password = $passwordFile !== '' && is_readable($passwordFile)
-                ? file_get_contents($passwordFile)
-                : false;
-            if ($password === false || (string)($config['webdav_base_url'] ?? '') === '') {
-                throw new ShareUnavailableException('The share is not configured.');
-            }
-
+        $webDav = self::webDavSettings();
+        if ($webDav !== null) {
             return new self(new WebDavShareSource(
                 $client ?? new Client(),
-                (string)$config['webdav_base_url'],
-                (string)($config['webdav_user'] ?? ''),
-                trim($password),
-                (string)($config['webdav_root'] ?? ''),
+                $webDav['base_url'],
+                $webDav['user'],
+                $webDav['password'],
+                $webDav['root'],
             ));
         }
 
-        return new self(new LocalShareSource((string)($config['local_path'] ?? '')));
+        return new self(new LocalShareSource(self::localPath()));
+    }
+
+    /**
+     * WebDAV connection settings from the `Share` configuration, or null when the share is a local folder.
+     *
+     * @return array{base_url: string, user: string, password: string, root: string}|null
+     * @throws \App\Share\ShareUnavailableException When the WebDAV share is not fully configured.
+     */
+    public static function webDavSettings(): ?array
+    {
+        $config = (array)Configure::read('Share');
+        if (($config['source'] ?? 'local') !== 'webdav') {
+            return null;
+        }
+        $passwordFile = (string)($config['password_file'] ?? '');
+        $password = $passwordFile !== '' && is_readable($passwordFile)
+            ? file_get_contents($passwordFile)
+            : false;
+        if ($password === false || (string)($config['webdav_base_url'] ?? '') === '') {
+            throw new ShareUnavailableException('The share is not configured.');
+        }
+
+        return [
+            'base_url' => (string)$config['webdav_base_url'],
+            'user' => (string)($config['webdav_user'] ?? ''),
+            'password' => trim($password),
+            'root' => (string)($config['webdav_root'] ?? ''),
+        ];
+    }
+
+    /**
+     * Folder of a local share from the `Share` configuration.
+     */
+    public static function localPath(): string
+    {
+        return (string)(((array)Configure::read('Share'))['local_path'] ?? '');
     }
 
     /**
