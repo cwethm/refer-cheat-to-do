@@ -123,6 +123,16 @@ def huginn(ruby):
     raise AssertionError(f"the Huginn script gave no result: {run}")
 
 
+def set_command(name, command):
+    """Point a Shell Command agent at another command; returns the command it had."""
+    return huginn(
+        f'agent = User.find_by!(username: "admin").agents.find_by!(name: {json.dumps(name)})\n'
+        'previous = agent.options["command"]\n'
+        f'agent.update!(options: agent.options.merge("command" => {json.dumps(command)}))\n'
+        'puts "RESULT:" + previous.to_json\n'
+    )
+
+
 def read_password():
     return run_in(WORKER, ["cat", "/etc/rct/poll-password"]).out + "\n"
 
@@ -733,6 +743,18 @@ def huginn_agents():
     result = run_agents("RCT run")
     same(only_event(result, "RCT run")["exit_status"], 3, "run exit with the model down")
     same(len(result["failures"]), 1, "failure events for the model being down")
+
+    # A script Huginn cannot start (not pulled yet, wrong path) makes an event with a null exit_status.
+    original = set_command("RCT act", "/opt/rct/worker/bin/rct-does-not-exist.sh")
+    try:
+        result = run_agents("RCT act")
+    finally:
+        set_command("RCT act", original)
+    missing = only_event(result, "RCT act")
+    same(missing["exit_status"], None, "exit status of a script that cannot start")
+    check("No such file" in missing["errors"], missing)
+    same(len(result["failures"]), 1, "failure events for a script that cannot start")
+    check("did not start" in result["failures"][0]["message"], result["failures"])
 
     messages = wait_for(lambda: mail("GET", "/api/v1/messages")["messages"], 90, "the digest email")
     same(len(messages), 1, "digest emails")

@@ -65,12 +65,18 @@
       "options": {
         "expected_receive_period_in_days": "1",
         "keep_event": "false",
-        "message": "RCT worker failed (exit {{exit_status}}): {{command}} {{errors}} {{output}}",
+        "message": "RCT worker failed (exit {{exit_status | default: 'none, the script did not start'}}): {{command}} {{errors}} {{output}}",
+        "must_match": "1",
         "rules": [
           {
             "type": "field>value",
             "path": "$.exit_status",
             "value": "1"
+          },
+          {
+            "type": "regex",
+            "path": "$.exit_status",
+            "value": "^$"
           }
         ]
       },

@@ -81,7 +81,9 @@ sudo python3 -m venv /opt/rct/venv
 sudo /opt/rct/venv/bin/pip install -r /opt/rct/worker/requirements.txt
 ```
 
-To update the worker later: `sudo git -C /opt/rct/repo pull --ff-only`. The venv stays. If the
+To update the worker later: `sudo git -C /opt/rct/repo pull --ff-only`, then
+`ls -l /opt/rct/worker/bin/` to see the wrappers a new version added (the agents fail with a null
+`exit_status` until the wrapper they call exists). The venv stays. If the
 repository ever becomes private, copy `worker/` over with `tar` and `scp` instead.
 
 **2. The bot's app password.** Use a second app password for this host so either can be revoked
@@ -189,8 +191,9 @@ every run, and the useful ones are failures.
 
 Use the same options for the other two, changing only `command`. `suppress_on_failure` must stay
 `false`, otherwise a failing run emits nothing and no alert can fire. Do not add `{{ }}` anywhere in
-`command`. If the script path is wrong, Huginn shows an error on the agent itself instead of an event,
-so also glance at the agents list now and then.
+`command`. If Huginn cannot start the script (a wrong path, or `/opt/rct/repo` not pulled yet so the
+wrapper does not exist), the agent still emits an event, with `exit_status` null and the reason in
+`errors` (for example `No such file or directory`). Section 5.2 turns that into an alert.
 
 `rct-extract.sh` (section 10) and `rct-decide.sh` are for a person at a shell and have no agent.
 `rct-decide.sh apply|reject p-0007` accepts or rejects one proposal at once, without the viewer; run
@@ -198,22 +201,27 @@ it as the `huginn` user.
 
 ### 5.2 Trigger Agent: "RCT worker failed"
 
-Sources: "RCT poll", "RCT act" and "RCT run". Keep failures only (exit `2`, `3`, `4`); exit `0` and `1`
-are not alerts (verified: `0`, `1` and an idle `run` emit nothing; `3` does).
+Sources: "RCT poll", "RCT act" and "RCT run". Keep failures only: exit `2`, `3`, `4`, and a script
+that never started (null `exit_status`). Exit `0` and `1` are not alerts (verified: `0`, `1` and an
+idle `run` emit nothing; `3` and a missing script do).
 
 ```json
 {
   "expected_receive_period_in_days": "1",
   "keep_event": "false",
-  "message": "RCT worker failed (exit {{exit_status}}): {{command}} {{errors}} {{output}}",
+  "message": "RCT worker failed (exit {{exit_status | default: 'none, the script did not start'}}): {{command}} {{errors}} {{output}}",
+  "must_match": "1",
   "rules": [
-    { "type": "field>value", "path": "$.exit_status", "value": "1" }
+    { "type": "field>value", "path": "$.exit_status", "value": "1" },
+    { "type": "regex", "path": "$.exit_status", "value": "^$" }
   ]
 }
 ```
 
 The rule `path` is JSONPath, so it must start with `$.`. A bare `exit_status` matches nothing and the
-agent then never fires. This was the one wrong option in the first version of this file.
+agent then never fires. `must_match` of `1` means either rule is enough. The first rule alone misses
+a script that could not start, because a null status counts as `0` there; the second rule matches
+only an empty (null) status.
 
 ### 5.3 Email Digest Agent: "RCT failure digest"
 
@@ -295,6 +303,7 @@ no failure digest; it mails you whatever the scripts write to stderr.
 | Symptom | Likely cause |
 | --- | --- |
 | Agent error "shell command agents are disabled" | `ENABLE_INSECURE_AGENTS=true` missing or Huginn not restarted |
+| Events with `exit_status: null` and `errors: No such file or directory` | Huginn could not start the script: `/opt/rct/repo` was not pulled after an update (`ls -l /opt/rct/worker/bin/` should list `rct-poll.sh`, `rct-act.sh`, `rct-run.sh`), or the agent's `command` path is wrong |
 | Events with `exit_status: 2` | `/etc/rct/env` missing, writable by others, or `RCT_PYTHON` wrong; read `errors` |
 | `exit_status: 3` and a 401 message | The app password is wrong or revoked; update `/etc/rct/poll-password` |
 | `exit_status: 3` mentioning ETag | The share did not return ETags for a listing; the poll cannot detect changes safely |
