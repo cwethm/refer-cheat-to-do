@@ -1,7 +1,7 @@
-# Worker (schema validator, reindex, WebDAV, poll)
+# Worker (schema validator, reindex, WebDAV, poll, LocalAI dry run)
 
 Python reference code for the Nextcloud/Huginn plan (`docs/plan-nextcloud-huginn.md`).
-Currently only validates files against `docs/schema-1.md`.
+Validates files against `docs/schema-1.md`, reindexes the share, and can dry-run task extraction.
 
 ```
 pip install -r requirements.txt
@@ -59,3 +59,26 @@ delete it to force one reindex. A failed run does not update it, so the next pol
 `bin/rct-poll.sh` is the fixed command line for Huginn or cron. It reads its settings from
 `/etc/rct/env` (see `rct.env.example`) rather than from the caller. Setup, the Huginn agents and the
 failure digest: `docs/huginn-setup.md`.
+
+## LocalAI dry run (`extract`)
+
+`python -m rct extract --file NOTE.md` sends one local note to LocalAI and prints the task
+candidates it finds and how long the model took. It **writes nothing** to the share or anywhere
+else, so it is safe for comparing models on real notes. The model may only return a title, an
+optional due date and tags per task; the worker validates the reply, escapes `<!-- rct:` markers,
+and retries once if the reply is invalid.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `RCT_LLM_URL` | required | LocalAI base URL, `https` (plain `http` only for localhost) |
+| `RCT_LLM_MODEL` | required | model id as listed by `/v1/models` |
+| `RCT_LLM_KEY_FILE` | none | file holding an API key (`chmod 600`); omit while the server is open |
+| `RCT_LLM_TIMEOUT` | `1800` | seconds to wait for a reply (a CPU-only 27B model is slow) |
+| `RCT_LLM_MAX_TOKENS` | `400` | reply length cap |
+| `RCT_LLM_MAX_NOTE_BYTES` | `4096` | a longer note is refused, never truncated |
+| `RCT_LLM_JSON_MODE` | `on` | set `off` if the backend rejects `response_format` |
+
+Exit codes: `0` ok, `1` note refused or reply invalid twice, `2` config or unreadable file, `3`
+LocalAI unreachable, slow or refusing. `bin/rct-extract.sh NOTE.md` runs it with the settings from
+`/etc/rct/env`. Setup on the Huginn host and the model comparison: `docs/huginn-setup.md`
+section 10.

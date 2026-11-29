@@ -2,7 +2,8 @@
 
 ## Status
 
-Proposed (awaiting approval). Follows `development-slice-protocol.md`. Governed by
+Approved. In progress: the `extract` dry run (item 1 below) is built; `run`, `apply` and `reject`
+follow after the model comparison. Follows `development-slice-protocol.md`. Governed by
 `docs/plan-nextcloud-huginn.md` (Phase 5) and `docs/schema-1.md` (proposed; amendments in 5.7).
 Single user for now. Builds on W1 (worker, `Share`), H1 (Huginn, lock and exit-code conventions).
 
@@ -59,10 +60,14 @@ LocalAI runs alone on a separate machine: 8 CPU cores, 23 GB RAM, no GPU, 551 GB
 ## 5.4 Included scope
 
 1. **`python -m rct extract --file NOTE.md` (dry run).** Sends one local file to LocalAI, prints
-   the validated task candidates and the timing (time to first output, tokens, tokens/s,
-   total). It writes nothing to Nextcloud. This is the model bake-off tool: the owner runs about 10
+   the validated task candidates and the timing (seconds, tokens and tokens/s per attempt; the
+   request is not streamed, so time to first output is not measured). It writes nothing to
+   Nextcloud. `bin/rct-extract.sh NOTE.md` runs it with the env file. This is the model bake-off
+   tool: the owner runs about 10
    real notes through each candidate model and compares quality and speed. It ships first and can
-   be used before the rest exists.
+   be used before the rest exists. Built: `RCT_LLM_JSON_MODE=off` is the escape hatch for a backend
+   that rejects `response_format`; a reply may be wrapped in a code fence; more than 10 tasks, more
+   than 5 tags per task, an unknown field or a bad date makes the reply invalid (retried once).
 2. **LocalAI client.** One OpenAI-compatible `POST /v1/chat/completions` request, settings in the
    env file: `RCT_LLM_URL`, `RCT_LLM_MODEL`, optional `RCT_LLM_KEY_FILE` (mode 600),
    `RCT_LLM_TIMEOUT` (default 1800 s, sized for a 27B model on CPU), `RCT_LLM_MAX_TOKENS`

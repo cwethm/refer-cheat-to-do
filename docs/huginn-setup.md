@@ -230,3 +230,41 @@ Put it in the crontab of the user that owns `/etc/rct/poll-password` and `/var/l
 | Viewer never updates, no failures | Huginn not running, or the agent is disabled; run `rct-poll.sh` by hand |
 | Works with `sudo -u huginn` but fails inside Huginn with "permission denied" | Huginn's service sandbox (systemd hardening) may block `/etc/rct` or `/var/lib/rct`; check `systemctl cat` for the Huginn services and allow those paths |
 | `exit_status: 3` only from Huginn | The automation host cannot reach Nextcloud's public URL; run `curl -I` on it with the `RCT_WEBDAV_URL` |
+| `extract` says `status 401` | LocalAI now needs a key: create the key file and set `RCT_LLM_KEY_FILE` (section 10) |
+| `extract` says `unreachable or timed out` | Wrong `RCT_LLM_URL`, LocalAI down, or the model needs longer than `RCT_LLM_TIMEOUT` (it loads on the first request) |
+| `extract` says `status 500` or `backend not found` | LocalAI cannot load the model; check its Models and Backends pages, not the worker |
+| `extract` says the reply was invalid twice | The model ignores the format. Try `RCT_LLM_JSON_MODE=off`, or a model with an Instruct build |
+
+## 10. Comparing LocalAI models (dry run)
+
+`extract` sends one note to LocalAI, prints the tasks it finds and the timing, and writes nothing,
+so it is safe to try on real notes. This section needs this slice merged and pulled
+(`sudo git -C /opt/rct/repo pull --ff-only`). Do the steps in a root shell (`sudo su`).
+
+1. Add the LocalAI settings to the env file (replace the host with your own):
+
+   ```
+   printf '%s\n' 'RCT_LLM_URL=https://localai.example.com' 'RCT_LLM_MODEL=qwen3-vl-8b-instruct' | tee -a /etc/rct/env > /dev/null
+   ```
+
+2. Save a real note in a file, for example `nano /root/note1.md`. Keep each note under 4096 bytes;
+   longer notes are refused, not cut.
+3. Run it twice and ignore the first result: LocalAI loads the model on the first request, so that
+   call is slower than a normal one.
+
+   ```
+   /opt/rct/worker/bin/rct-extract.sh /root/note1.md
+   ```
+
+4. Read the output: the numbered tasks, then one `attempt` line with seconds, tokens and
+   tokens per second. `attempt 2` means the first reply was invalid and was retried.
+5. To try another model, change `RCT_LLM_MODEL` in `/etc/rct/env` and repeat on the same notes.
+   For about 10 notes per model, write down: seconds per note, tasks missed, tasks invented, and
+   whether the first reply was valid. A model that takes minutes per note is fine for a background
+   inbox but not for anything you wait on.
+
+Nothing secret is in `/etc/rct/env`. When you protect LocalAI with an API key, store the key in its
+own file and point the env file at it. Create the file the same way as the password file in
+section 2: `install -m 600 /dev/null /etc/rct/llm-key`, edit it to hold only the key, then add
+`RCT_LLM_KEY_FILE=/etc/rct/llm-key`. If the later scheduled `run` agent executes as `huginn`, that
+user must own the key file (`chown huginn /etc/rct/llm-key`). No code change is needed.
