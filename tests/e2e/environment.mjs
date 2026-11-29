@@ -6,7 +6,7 @@
  * connection, because fixture teardown there would race with a running browser.
  */
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const repositoryRoot = fileURLToPath(new URL('../../', import.meta.url));
@@ -63,6 +63,18 @@ export const mailbox = {
     directory: process.env.E2E_MAILBOX_DIR ?? join(tmpdir(), 'refer-cheat-to-do-e2e-mailbox'),
 };
 
+/**
+ * The share the viewer reads and queues jobs into during the browser run.
+ *
+ * It is a throwaway copy of `samples/RCT-test` that the specs reset, so a spec that creates job
+ * files never touches the sample itself.
+ */
+export const shareDirectory = resolve(process.env.E2E_SHARE_DIR ?? join(tmpdir(), 'refer-cheat-to-do-e2e-share'));
+
+if (!relative(join(repositoryRoot, 'samples'), shareDirectory).startsWith('..')) {
+    throw new Error('E2E_SHARE_DIR must not be inside samples/; the browser run writes job files there.');
+}
+
 export const database = {
     host: process.env.E2E_DB_HOST ?? process.env.DB_HOST ?? '127.0.0.1',
     port: process.env.E2E_DB_PORT ?? process.env.DB_PORT ?? '5432',
@@ -93,5 +105,7 @@ export function applicationEnv() {
         DB_PASSWORD: database.password,
         EMAIL_TRANSPORT_DEFAULT_URL: `smtp://${mailbox.host}:${mailbox.port}`,
         EMAIL_FROM: 'noreply@example.test',
+        SHARE_SOURCE: 'local',
+        SHARE_LOCAL_PATH: shareDirectory,
     };
 }

@@ -19,6 +19,7 @@ import {
     soloAccount,
 } from './environment.mjs';
 import { startMailbox } from './mailbox.mjs';
+import { resetShare } from './share-fixture.mjs';
 
 const run = promisify(execFile);
 
@@ -125,6 +126,7 @@ async function seedTodos() {
 export default async function globalSetup() {
     // Invitation and reset messages are delivered here; the returned function stops it.
     const stopMailbox = await startMailbox();
+    await resetShare();
     await resetDatabase();
     await cake(['set_user_password', account.email, '--create', '--password', account.password]);
     // Created but never acted as, so the activity history has an observable empty state.
