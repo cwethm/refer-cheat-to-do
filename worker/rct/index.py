@@ -7,6 +7,7 @@ import json
 from datetime import date, datetime
 from pathlib import Path
 
+from .share import MAX_FILE_BYTES, LocalShare, ShareError
 from .schema import FOLDER_BY_TYPE, parse_front_matter, validate_document
 
 INDEX_KEYS = {"task": "tasks", "thread": "threads", "job": "jobs", "proposal": "proposals"}
@@ -25,13 +26,18 @@ def _plain(value):
     return value
 
 
-def build_index(root: Path) -> dict:
-    """Return the index for a share root. Invalid files are listed under problems."""
+def build_index(source) -> dict:
+    """Return the index for a Share (or a local folder path). Invalid files are listed under problems."""
+    share = LocalShare(source) if isinstance(source, (str, Path)) else source
     index: dict = {"schema": 1, "tasks": [], "threads": [], "jobs": [], "proposals": [], "problems": []}
     for folder in FOLDER_BY_TYPE.values():
-        for path in sorted((root / folder).glob("*.md")):
-            relative = path.relative_to(root).as_posix()
-            data = path.read_bytes()
+        for name in share.list(folder):
+            relative = f"{folder}/{name}"
+            document = share.read(relative)
+            if document is None:
+                index["problems"].append({"path": relative, "message": "file disappeared during the run"})
+                continue
+            data = document.data
             text = data.decode("utf-8", errors="replace")
             problems = validate_document(relative, text)
             if problems:
@@ -44,10 +50,31 @@ def build_index(root: Path) -> dict:
             entry["path"] = relative
             entry["etag"] = "sha256:" + hashlib.sha256(data).hexdigest()
             index[INDEX_KEYS[record_type]].append(entry)
+    for path in getattr(share, "unsafe", []):
+        index["problems"].append({"path": path, "message": "unsafe file name skipped"})
+    index["problems"].sort(key=lambda p: (p["path"], p["message"]))
     return index
 
 
-def write_index(root: Path) -> dict:
-    index = build_index(root)
-    (root / "index.json").write_text(json.dumps(index, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+def render_index(index: dict) -> bytes:
+    return (json.dumps(index, indent=2, sort_keys=True) + "\n").encode("utf-8")
+
+
+def write_index(source) -> dict:
+    """Build the index and write index.json only when it differs, guarded by the ETag read first.
+
+    Raises ConflictError if the stored file changed during the run.
+    """
+    share = LocalShare(source) if isinstance(source, (str, Path)) else source
+    existing = share.read("index.json")
+    index = build_index(share)
+    data = render_index(index)
+    if len(data) > MAX_FILE_BYTES:
+        raise ShareError("index.json exceeds the supported size limit")
+    if existing is not None and existing.data == data:
+        return index
+    if existing is None:
+        share.write("index.json", data, if_none_match=True)
+    else:
+        share.write("index.json", data, if_match=existing.etag)
     return index

@@ -24,14 +24,14 @@ for (const viewport of [{ width: 375, height: 800 }, { width: 1280, height: 800 
 
         await page.getByRole('button', { name: 'Research threads' }).click();
         const threads = page.locator('#share-threads-view');
-        await threads.getByText('Mutual aid models').click();
+        await threads.getByRole('button', { name: 'Open Mutual aid models' }).click();
         await expect(threads.locator('[data-share-detail]')).toBeVisible();
         await expect(threads.locator('[data-share-detail-body]')).toContainText('mutual aid');
 
         const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
         expect(overflow, 'the page must not scroll sideways').toBe(false);
 
-        await page.getByRole('button', { name: 'Search' }).click();
+        await page.getByRole('button', { name: 'Search', exact: true }).click();
         await page.getByRole('searchbox', { name: 'Search the share' }).fill('outreach');
         await page.getByRole('button', { name: 'Find' }).click();
         await expect(page.locator('#share-search-view').getByText('Draft community meeting agenda')).toBeVisible();
