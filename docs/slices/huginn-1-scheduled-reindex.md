@@ -49,8 +49,10 @@ When nothing was edited, the poll does no reads of file content and writes nothi
      the worker's wrapper script. No event data is interpolated into the command.
    - A wrapper script `worker/bin/rct-poll.sh` that sets the `RCT_*` variables from fixed paths
      and calls the venv's Python, so the Huginn agent holds no settings or secrets.
-   - An optional **Trigger Agent** that emails or notifies the owner only when the exit code is not
-     `0` or `1` (share unreachable, authentication failed, write conflict).
+   - A **Trigger Agent** that passes on only runs whose exit code is not `0` or `1` (share
+     unreachable, authentication failed, write conflict, config error), feeding an **Email Digest
+     Agent** scheduled hourly. A failure reaches the owner at most once an hour, however many polls
+     failed, and no email is sent in an hour with no failures (confirmed in the smoke test).
 8. **Troubleshooting notes** for the known Huginn trap: Shell Command Agents are disabled unless
    Huginn is started with `ENABLE_INSECURE_AGENTS=true`. The setup doc says so and says why it
    is an acceptable risk here (fixed command, no user-supplied input, single-user host).
@@ -134,7 +136,7 @@ detection. Revert the PR to remove the `poll` command; W1 is unaffected.
 - An edit made in Nextcloud shows up in the viewer within one polling interval, with no manual step.
 - An idle interval makes no write to Nextcloud and fetches no file content.
 - The worker's own writes never cause another run.
-- A failing run (share down, conflict) reports through Huginn and recovers by itself on the next
+- A failing run (share down, conflict) reaches the owner in the next hourly digest and recovers by itself on the next
   poll.
 - All suites pass in CI.
 - Anything learned about Huginn or the real share (agent options, `ENABLE_INSECURE_AGENTS`, ETag
@@ -145,4 +147,5 @@ detection. Revert the PR to remove the `poll` command; W1 is unaffected.
 1. **Interval:** 5 minutes (confirmed by the owner).
 2. **Huginn is installed on the server.** Build with the Huginn agents; the cron stand-in stays
    documented as a fallback only.
-3. **Notifications:** open. Options are none, immediate email, or a throttled email digest.
+3. **Notifications:** throttled hourly email digest of failures (chosen by the owner). Needs working
+   SMTP in Huginn; the setup doc covers it.
