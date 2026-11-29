@@ -216,8 +216,9 @@ Rules:
   result, write with `If-Match` on that read. Retry once on a 412, then `stale`. If the answer id is
   already in the thread, the proposal is marked `accepted` without writing.
 - A scan reconciles a crash between the two steps; the recorded result makes retry idempotent.
-- A newer proposal for the same `source_hash`, or the same target, marks older pending ones
-  `superseded`. Proposals are immutable apart from `status` and the decision fields.
+- A newer `create` proposal for the same `source_note` but a different `source_hash` (the note changed)
+  marks older pending ones `superseded`. Proposals are immutable apart from `status` and the decision
+  fields.
 - Rejecting an answer (`append`) proposal also appends the prompt and a rejected pointer (see exchange
   blocks), so the question is kept.
 - Validation happens before a proposal is written: the whole resulting file validates, the base hash
