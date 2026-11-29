@@ -4,19 +4,22 @@ from __future__ import annotations
 
 import hashlib
 import json
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from .share import MAX_FILE_BYTES, LocalShare, ShareError
 from .schema import FOLDER_BY_TYPE, parse_front_matter, validate_document
+from .textutil import parse_timestamp, utcnow
+
+JOB_RETENTION = timedelta(days=14)
 
 INDEX_KEYS = {"task": "tasks", "thread": "threads", "job": "jobs", "proposal": "proposals"}
 COMMON = ("id", "type", "title", "status", "tags", "modified")
 EXTRA = {
     "task": ("due", "thread"),
     "thread": ("links", "ai_policy"),
-    "job": ("kind", "target", "attempts"),
-    "proposal": ("target_id", "target_path", "operation", "created"),
+    "job": ("kind", "target", "attempts", "created", "updated", "reason", "action", "result_id"),
+    "proposal": ("target_id", "target_path", "operation", "created", "source_job", "decided_at", "result_id"),
 }
 
 
@@ -26,9 +29,18 @@ def _plain(value):
     return value
 
 
+def _expired(meta: dict, now: datetime) -> bool:
+    """A finished job drops out of the index after the retention period (the file stays on the share)."""
+    if meta.get("type") != "job" or meta.get("status") in ("queued", "running"):
+        return False
+    updated = parse_timestamp(meta.get("updated"))
+    return updated is not None and now - updated > JOB_RETENTION
+
+
 def build_index(source) -> dict:
     """Return the index for a Share (or a local folder path). Invalid files are listed under problems."""
     share = LocalShare(source) if isinstance(source, (str, Path)) else source
+    now = utcnow()
     index: dict = {"schema": 1, "tasks": [], "threads": [], "jobs": [], "proposals": [], "problems": []}
     for folder in FOLDER_BY_TYPE.values():
         for name in share.list(folder):
@@ -44,6 +56,8 @@ def build_index(source) -> dict:
                 index["problems"].extend({"path": p.path, "message": p.message} for p in problems)
                 continue
             meta, _ = parse_front_matter(text)
+            if _expired(meta, now):
+                continue
             record_type = meta["type"]
             entry = {key: _plain(meta[key]) for key in COMMON + EXTRA[record_type] if key in meta}
             entry.setdefault("tags", [])

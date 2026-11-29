@@ -30,7 +30,16 @@ MAX_FRONT_MATTER_BYTES = 16 * 1024
 TASK_STATUS = {"open", "doing", "done", "dropped"}
 THREAD_STATUS = {"active", "parked", "closed"}
 JOB_STATUS = {"queued", "running", "done", "failed", "cancelled"}
-JOB_KINDS = {"prompt", "escalate", "inbox", "apply"}
+JOB_KINDS = {"prompt", "escalate", "inbox", "apply", "reject", "edit"}
+JOB_TARGET_PREFIXES = {
+    "apply": ("p",),
+    "reject": ("p",),
+    "edit": ("t", "th"),
+    "prompt": ("th",),
+    "escalate": ("th",),
+}
+EDIT_ACTIONS = {"set_status", "append_note"}
+JOB_ORIGINS = {"owner", "worker"}
 PROPOSAL_STATUS = {"pending", "applying", "accepted", "rejected", "stale", "superseded"}
 PROPOSAL_OPERATIONS = {"create", "update", "append"}
 AI_POLICIES = {"local", "local+remote"}
@@ -241,10 +250,17 @@ def _validate_job(meta: dict) -> list[str]:
         errors.append("lease_until must be a timestamp or null")
     if not isinstance(meta.get("attempts"), int) or meta["attempts"] < 0:
         errors.append("attempts must be a non-negative integer")
-    if kind != "inbox":
+    if meta.get("by") is not None and meta["by"] not in JOB_ORIGINS:
+        errors.append(f"by must be one of {sorted(JOB_ORIGINS)}")
+    if meta.get("reason") is not None and not isinstance(meta["reason"], str):
+        errors.append("reason must be text or null")
+    if kind in JOB_TARGET_PREFIXES:
+        prefixes = JOB_TARGET_PREFIXES[kind]
         problem = _check_id(meta.get("target"))
         if problem:
             errors.append(f"target: {problem}")
+        elif ID_RE.match(meta["target"]).group(1) not in prefixes:
+            errors.append(f"target of a {kind} job must use prefix {' or '.join(p + '-' for p in prefixes)}")
     if kind in ("prompt", "escalate"):
         problem = _check_id(meta.get("prompt"), "q")
         if problem:
@@ -253,9 +269,34 @@ def _validate_job(meta: dict) -> list[str]:
         providers = meta.get("providers")
         if not providers or not isinstance(providers, list) or not set(providers) <= PROVIDERS:
             errors.append(f"providers must be a non-empty list drawn from {sorted(PROVIDERS)}")
-    cost = meta.get("cost")
-    if not isinstance(cost, dict) or cost.get("currency") != "USD":
-        errors.append("cost must be a mapping with currency USD")
+    if kind == "inbox":
+        if not str(meta.get("source", "")).startswith("inbox/"):
+            errors.append("source must be a path inside inbox/")
+        if not str(meta.get("source_hash", "")).startswith("sha256:"):
+            errors.append("source_hash must start with sha256:")
+    if kind == "edit":
+        errors.extend(_validate_edit(meta))
+    if kind == "escalate" or "cost" in meta:
+        cost = meta.get("cost")
+        if not isinstance(cost, dict) or cost.get("currency") != "USD":
+            errors.append("cost must be a mapping with currency USD")
+    return errors
+
+
+def _validate_edit(meta: dict) -> list[str]:
+    action = meta.get("action")
+    if action not in EDIT_ACTIONS:
+        return [f"action must be one of {sorted(EDIT_ACTIONS)}"]
+    if action != "set_status":
+        return []
+    target = meta.get("target")
+    match = ID_RE.match(target) if isinstance(target, str) else None
+    allowed = TASK_STATUS if match and match.group(1) == "t" else THREAD_STATUS
+    errors = [
+        f"{key} must be one of {sorted(allowed)}" for key in ("from", "to") if meta.get(key) not in allowed
+    ]
+    if not errors and meta["from"] == meta["to"]:
+        errors.append("from and to must differ")
     return errors
 
 
@@ -269,9 +310,10 @@ def _validate_proposal(meta: dict) -> list[str]:
     problem = _check_id(meta.get("source_job"), "j")
     if problem:
         errors.append(f"source_job: {problem}")
-    problem = _check_id(meta.get("target_id"))
-    if problem:
-        errors.append(f"target_id: {problem}")
+    if operation != "create" or "target_id" in meta:
+        problem = _check_id(meta.get("target_id"))
+        if problem:
+            errors.append(f"target_id: {problem}")
     path = meta.get("target_path")
     if not isinstance(path, str) or not path.startswith(TARGET_FOLDERS) or ".." in path.split("/"):
         errors.append(f"target_path must be inside {', '.join(TARGET_FOLDERS)} with no '..'")
