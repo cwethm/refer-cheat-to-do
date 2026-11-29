@@ -31,7 +31,7 @@ for (const viewport of [{ width: 375, height: 800 }, { width: 1280, height: 800 
         const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
         expect(overflow, 'the page must not scroll sideways').toBe(false);
 
-        await page.getByRole('button', { name: 'Search' }).click();
+        await page.getByRole('button', { name: 'Search', exact: true }).click();
         await page.getByRole('searchbox', { name: 'Search the share' }).fill('outreach');
         await page.getByRole('button', { name: 'Find' }).click();
         await expect(page.locator('#share-search-view').getByText('Draft community meeting agenda')).toBeVisible();
