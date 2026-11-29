@@ -43,6 +43,7 @@ section 6.
 
 ```
 python3 --version
+git --version
 python3 -m venv --help > /dev/null 2>&1 && echo venv-ok || echo venv-MISSING
 curl -sI https://next.crowhollow.team/nextcloud/remote.php/dav/ | head -1
 sudo grep -E '^(ENABLE_INSECURE_AGENTS|SMTP_SERVER|SMTP_PORT|EMAIL_FROM_ADDRESS)=' /var/www/huginn/.env
@@ -50,30 +51,23 @@ systemctl cat 'huginn*' 2>&1 | grep -E '^# /|^User=|Protect|ReadWrite|ReadOnly|P
 ls -ld /etc/rct /opt/rct /var/lib/rct 2>&1
 ```
 
-Expect `venv-ok` and an `HTTP/2 401` (Nextcloud is reachable and wants a login). The `grep` shows
-whether Shell Command agents and email are already configured. The `systemctl` line shows any
-sandbox settings (`ProtectSystem`, `ProtectHome`, `ReadWritePaths`) that could block the worker later.
-The three paths should not exist yet.
+Expect a git version, `venv-ok` and `401` (Nextcloud is reachable and wants a login). The `grep`
+shows whether Shell Command agents and email are already configured. The `systemctl` line shows
+any sandbox settings (`ProtectSystem`, `ProtectHome`, `ReadWritePaths`) that could block the worker
+later; none listed means none set. The three paths should not exist yet.
 
-**1. Copy the worker.** Only the `worker/` folder is needed. From the app server, using the
-automation host's SSH address (`-P` is scp's port option; drop it for port 22):
-
-```
-tar -C /var/www/refer-cheat-to-do --exclude tests --exclude __pycache__ -czf /tmp/rct-worker.tgz worker
-scp -P SSH_PORT /tmp/rct-worker.tgz SSH_USER@AUTOMATION_HOST:/tmp/
-```
-
-On the automation host (root owns the code, so the Huginn user cannot edit what it runs):
+**1. Get the worker.** The repository is public, so clone it on the automation host (needs `git`).
+Root owns the code, so the `huginn` user cannot edit what it runs:
 
 ```
-sudo mkdir -p /opt/rct
-sudo tar -C /opt/rct -xzf /tmp/rct-worker.tgz
-sudo chown -R root:root /opt/rct/worker
+sudo git clone --depth 1 https://github.com/cwethm/refer-cheat-to-do.git /opt/rct/repo
+sudo ln -s /opt/rct/repo/worker /opt/rct/worker
 sudo python3 -m venv /opt/rct/venv
 sudo /opt/rct/venv/bin/pip install -r /opt/rct/worker/requirements.txt
 ```
 
-To update the worker later, repeat the copy and the `tar` line; the venv stays.
+To update the worker later: `sudo git -C /opt/rct/repo pull --ff-only`. The venv stays. If the
+repository ever becomes private, copy `worker/` over with `tar` and `scp` instead.
 
 **2. The bot's app password.** Use a second app password for this host so either can be revoked
 alone (Nextcloud: sign in as the bot, Personal settings > Security > Devices & sessions). Put it
@@ -123,7 +117,8 @@ Huginn disables Shell Command agents unless its own `.env` (`/var/www/huginn/.en
 ENABLE_INSECURE_AGENTS=true
 ```
 
-Restart Huginn's services after changing it (`systemctl list-units --all 'huginn*'` lists them).
+Restart both Huginn services after changing it: `sudo systemctl restart huginn-jobs huginn-web`
+(on YunoHost; `systemctl list-units --all 'huginn*'` lists them).
 This is acceptable here because the command is one fixed path, no event data is interpolated into
 it, and only the owner can edit agents on a single-user host.
 Do not turn this on for a Huginn that other people can log in to.
