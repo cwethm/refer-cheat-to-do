@@ -184,7 +184,7 @@ email, and none in an hour without failures.
 ## 6. Cron fallback (Huginn in a container, or not wanted)
 
 `rct-poll.sh` works the same from cron, on the automation host or any host that can reach Nextcloud
-over `https` and has sections 2.1 to 2.4 done. `> /dev/null` discards the routine `unchanged` lines, so
+over `https` and has steps 1 to 4 of section 2 done. `> /dev/null` discards the routine `unchanged` lines, so
 cron mails you only stderr, which is where failures are written:
 
 ```
