@@ -70,7 +70,7 @@ Each runs on its own from a known state and passes or fails independently. Run o
 | `extract-model-trouble` | a slow reply times out at `RCT_LLM_TIMEOUT` and a 500 gives exit 3 |
 | `no-overlap` | a slow model run blocks only itself: a second run says `busy` and the fast lane keeps working |
 | `loop-protection` | writes made by the lanes never make the next poll or run create jobs, proposals or model calls |
-| `huginn-agents` | the five imported Huginn agents run the wrappers; only exit codes 2 to 4 reach the Trigger (0, 1 and an idle `act` do not) and the digest email reaches Mailpit |
+| `huginn-agents` | the five imported Huginn agents run the wrappers; only exit codes 2 to 4 and a script that cannot start (null exit status) reach the Trigger (0, 1 and an idle `act` do not) and the digest email reaches Mailpit |
 | `huginn-schedule` | Huginn's own scheduler runs the imported poll agent every minute, with nothing triggering it from outside |
 
 `sandbox/scenario.json` is the Huginn scenario those last two import. It uses the production paths, so

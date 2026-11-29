@@ -485,6 +485,19 @@ bin/cake cache clear_all
 sudo systemctl reload php8.3-fpm
 ```
 
+Run these as the user that owns `tmp/` and `logs/` (normally the PHP-FPM user). Run as another
+user, the composer post-install step fails with `chmod(): Operation not permitted` and `bin/cake`
+warns that `tmp/cache/models/` is not writable. If that already happened, hand the folders back and
+reload PHP-FPM:
+
+```bash
+ps -eo user,args | grep '[p]hp-fpm: pool'      # the pool's user, usually www-data
+sudo chown -R www-data: tmp logs
+sudo systemctl reload php8.3-fpm
+```
+
+A release with no new migration needs neither the migration nor the cache clear.
+
 ## Maintenance commands
 
 Run these with the same environment variables the application uses:
