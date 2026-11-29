@@ -77,9 +77,12 @@ When nothing was edited, the poll does no reads of file content and writes nothi
 - Slice W1 (`reindex --webdav`, `Share` abstraction, exit codes) merged and working on the server
   (confirmed by the owner: `indexed 8 record(s), 0 problem(s)`).
 - A running Huginn instance on the same host as the worker, with the Shell Command Agent enabled.
+  That host is the one running Huginn and Nextcloud (the **automation host**), not the CakePHP app
+  server: the worker is copied there (`/opt/rct`) and reaches Nextcloud over `https`.
   If Huginn is not installed yet, the setup doc offers `cron` as a stand-in (one crontab line calling
   the same wrapper script), so the worker code is not blocked by Huginn.
-- The `~/rct-venv` Python environment and `/etc/rct/password` (mode 600) from W1.
+- A Python environment and a mode-600 copy of an app password on the automation host. The app
+  server's `~/rct-venv` and `/etc/rct/password` from W1 are not reused.
 - The user running Huginn's agents must be able to read the password file and write the state
   file's folder. The setup doc names the one `chown`/`chmod` needed.
 

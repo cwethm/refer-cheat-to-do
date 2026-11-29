@@ -9,9 +9,14 @@ panel; if a name differs in your version, trust the panel and note the differenc
 
 ## 1. What runs where
 
+Two servers are involved. The **automation host** runs Nextcloud and Huginn. The **app server** runs
+the CakePHP viewer. This slice installs the worker on the automation host, because Huginn can only
+run commands on its own host. The viewer needs no change: it already reads `index.json` from
+Nextcloud over WebDAV, so the two servers never talk to each other.
+
 ```
 Huginn Shell Command Agent  every 5 minutes
-   runs worker/bin/rct-poll.sh            (no arguments, no event data)
+   runs /opt/rct/worker/bin/rct-poll.sh   (no arguments, no event data)
       reads /etc/rct/env                  (paths and URLs, no secrets)
       python -m rct poll --webdav         (lists the share; reindexes only if an ETag changed)
    emits an event: exit_status, output, errors
@@ -22,60 +27,91 @@ Huginn Email Digest Agent   hourly; sends one email only if failures are queued
 Exit codes: `0` ok or unchanged or busy, `1` ok but problems listed in the index (not an alert,
 see the viewer), `2` config error, `3` share unreachable or refused, `4` write conflict.
 
-## 2. Server preparation (once)
+## 2. Automation host preparation (once)
 
-Find the user Huginn runs as. The agent's command runs as that user, so it needs to read the
-password and write the state folder.
+Run these on the automation host unless a step says otherwise. The worker needs Python 3.9 or newer
+(tested on 3.12) and `python3-venv` (`sudo apt install python3-venv`). It needs nothing else from
+the app server.
+
+Find the user Huginn runs as. The agent's command runs as that user, so it must read the password
+and write the state folder. Replace `HUGINN_USER` with it below.
 
 ```
 ps -eo user,args | grep -i '[h]uginn' | head -3
 ```
 
-If Huginn runs in a container rather than on the host, the host paths below are not visible to it.
-Use the cron fallback in section 6 instead.
+If Huginn runs in a container, the host paths below are not visible to it. Use the cron fallback in
+section 6 instead.
 
-In the commands below, replace `HUGINN_USER` with that user.
+**1. Copy the worker.** Only the `worker/` folder is needed. From the app server:
 
 ```
-# 1. A Python environment every user can run (a home directory is usually not traversable)
+tar -C /var/www/refer-cheat-to-do --exclude tests --exclude __pycache__ -czf /tmp/rct-worker.tgz worker
+scp /tmp/rct-worker.tgz YOU@AUTOMATION_HOST:/tmp/
+```
+
+On the automation host (root owns the code, so the Huginn user cannot edit what it runs):
+
+```
 sudo mkdir -p /opt/rct
+sudo tar -C /opt/rct -xzf /tmp/rct-worker.tgz
+sudo chown -R root:root /opt/rct/worker
 sudo python3 -m venv /opt/rct/venv
-sudo /opt/rct/venv/bin/pip install -r /var/www/refer-cheat-to-do/worker/requirements.txt
+sudo /opt/rct/venv/bin/pip install -r /opt/rct/worker/requirements.txt
+```
 
-# 2. A private copy of the bot's app password for Huginn's user
-sudo install -o HUGINN_USER -m 600 /etc/rct/password /etc/rct/poll-password
-sudo chmod 755 /etc/rct
+To update the worker later, repeat the copy and the `tar` line; the venv stays.
 
-# 3. A folder for the change-detection state (hashes and a timestamp only)
+**2. The bot's app password.** Use a second app password for this host so either can be revoked
+alone (Nextcloud: sign in as the bot, Personal settings > Security > Devices & sessions). Put it
+in a file through an editor, not on a command line, so it stays out of shell history:
+
+```
+sudo install -d -m 755 /etc/rct
+sudo install -o HUGINN_USER -m 600 /dev/null /etc/rct/poll-password
+sudo nano /etc/rct/poll-password
+```
+
+One line, the password only.
+
+**3. A folder for the change-detection state** (hashes and a timestamp only):
+
+```
 sudo install -d -o HUGINN_USER -m 700 /var/lib/rct
+```
 
-# 4. The settings file: copy the example, then edit the URL, user and root to match your share
-sudo install -o root -m 644 /var/www/refer-cheat-to-do/worker/rct.env.example /etc/rct/env
+**4. The settings file.** Copy the example, then set the URL, user and root. Use the same values as
+the viewer's `SHARE_WEBDAV_*` settings, and the public `https` URL of Nextcloud:
+
+```
+sudo install -o root -m 644 /opt/rct/worker/rct.env.example /etc/rct/env
 sudo nano /etc/rct/env
 ```
 
 `rct-poll.sh` refuses an env file that is not owned by root or the running user, or that anyone
 else can write. Do not put the password in it.
 
-Test it as the Huginn user before touching Huginn:
+**5. Test it as the Huginn user before touching Huginn:**
 
 ```
-sudo -u HUGINN_USER /var/www/refer-cheat-to-do/worker/bin/rct-poll.sh; echo "exit $?"
-sudo -u HUGINN_USER /var/www/refer-cheat-to-do/worker/bin/rct-poll.sh; echo "exit $?"
+sudo -u HUGINN_USER /opt/rct/worker/bin/rct-poll.sh; echo "exit $?"
+sudo -u HUGINN_USER /opt/rct/worker/bin/rct-poll.sh; echo "exit $?"
 ```
 
 The first run prints `indexed N record(s), M problem(s)` and exits `0`. The second prints
-`unchanged`. If either fails, fix it here; Huginn adds nothing that helps.
+`unchanged`. If either fails, fix it here; Huginn adds nothing that helps. A user with no login
+shell still works with `sudo -u`.
 
 ## 3. Allow Shell Command agents
 
-Huginn disables Shell Command agents unless its own `.env` has:
+Huginn disables Shell Command agents unless its own `.env` has (on YunoHost, usually in Huginn's
+install folder; the `ps` output in section 2 shows where it runs):
 
 ```
 ENABLE_INSECURE_AGENTS=true
 ```
 
-Restart Huginn after changing it. This is acceptable here because the command is one fixed path,
+Restart Huginn's services after changing it (`systemctl list-units | grep -i huginn` lists them). This is acceptable here because the command is one fixed path,
 no event data is interpolated into it, and only the owner can edit agents on a single-user host.
 Do not turn this on for a Huginn that other people can log in to.
 
@@ -97,8 +133,8 @@ Schedule: **Every 5m**. Set "Keep events for" to **1 day**: this agent emits an 
 
 ```json
 {
-  "path": "/var/www/refer-cheat-to-do/worker",
-  "command": "/var/www/refer-cheat-to-do/worker/bin/rct-poll.sh",
+  "path": "/opt/rct/worker",
+  "command": "/opt/rct/worker/bin/rct-poll.sh",
   "suppress_on_failure": false,
   "suppress_on_empty_output": false,
   "expected_update_period_in_days": "1"
@@ -137,20 +173,21 @@ email, and none in an hour without failures.
 }
 ```
 
-## 6. Cron fallback (no Huginn, or Huginn in a container)
+## 6. Cron fallback (Huginn in a container, or not wanted)
 
-`rct-poll.sh` works the same from cron. `> /dev/null` discards the routine `unchanged` lines, so
+`rct-poll.sh` works the same from cron, on the automation host or any host that can reach Nextcloud
+over `https` and has sections 2.1 to 2.4 done. `> /dev/null` discards the routine `unchanged` lines, so
 cron mails you only stderr, which is where failures are written:
 
 ```
-*/5 * * * * /var/www/refer-cheat-to-do/worker/bin/rct-poll.sh > /dev/null
+*/5 * * * * /opt/rct/worker/bin/rct-poll.sh > /dev/null
 ```
 
 Put it in the crontab of the user that owns `/etc/rct/poll-password` and `/var/lib/rct`.
 
 ## 7. Smoke test (once)
 
-1. Run the poll twice by hand (section 2). Expect `indexed...`, then `unchanged`.
+1. Run the poll twice by hand (section 2, step 5). Expect `indexed...`, then `unchanged`.
 2. In the Huginn agents list, run "RCT poll" once with "Run". Its event should show `exit_status: 0`
    and `output: unchanged`.
 3. In Nextcloud, edit a task title and save. Within 5 minutes the new title shows in `/app`.
@@ -180,3 +217,5 @@ Put it in the crontab of the user that owns `/etc/rct/poll-password` and `/var/l
 | `exit_status: 3` mentioning ETag | The share did not return ETags for a listing; the poll cannot detect changes safely |
 | `exit_status: 4` repeatedly | Something else keeps writing `index.json`; check Nextcloud's activity for `index.json` |
 | Viewer never updates, no failures | Huginn not running, or the agent is disabled; run `rct-poll.sh` by hand |
+| Works with `sudo -u HUGINN_USER` but fails inside Huginn with "permission denied" | Huginn's service sandbox (systemd hardening) may block `/etc/rct` or `/var/lib/rct`; check `systemctl cat` for the Huginn services and allow those paths |
+| `exit_status: 3` only from Huginn | The automation host cannot reach Nextcloud's public URL; run `curl -I` on it with the `RCT_WEBDAV_URL` |
