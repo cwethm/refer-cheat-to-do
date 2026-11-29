@@ -7,6 +7,9 @@ class LocalShareSource implements ShareSource
 {
     private string $root;
 
+    /**
+     * @param string $root Folder the share is read from.
+     */
     public function __construct(string $root)
     {
         $real = realpath($root);
@@ -16,6 +19,9 @@ class LocalShareSource implements ShareSource
         $this->root = $real;
     }
 
+    /**
+     * @inheritDoc
+     */
     public function read(string $path): ?string
     {
         $real = realpath($this->root . '/' . $path);

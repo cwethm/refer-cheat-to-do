@@ -17,6 +17,9 @@ class ShareService
     private const LISTS = ['tasks', 'threads', 'jobs', 'proposals'];
     private const FRONT_MATTER = '/\A---\r?\n.*?\r?\n---[ \t]*(?:\r?\n|\z)/s';
 
+    /**
+     * @param \App\Share\ShareSource $source Where share files are read from.
+     */
     public function __construct(private ShareSource $source)
     {
     }
@@ -109,6 +112,12 @@ class ShareService
         ];
     }
 
+    /**
+     * Only task, thread and proposal Markdown files, never a path that climbs out.
+     *
+     * @param string $path Path from the index.
+     * @return bool
+     */
     private function isAllowedPath(string $path): bool
     {
         if (str_contains($path, '..') || str_contains($path, '\\') || !str_ends_with($path, '.md')) {
