@@ -127,11 +127,17 @@ LocalAI runs alone on a separate machine: 8 CPU cores, 23 GB RAM, no GPU, 551 GB
   endpoint is an invitation to misuse. The key is stored in a mode-600 file, never in Huginn.
 - About 10 real inbox-style notes from the owner for the bake-off (no third-party sensitive
   content: they go to a local model only, but they will also be committed nowhere).
-- A model chosen from the bake-off. Starting point: the owner's `qwen3.8-27b-jumbo-fusion-q4`.
-  For comparison, one smaller instruct model of about 7B to 9B and one of about 3B to 4B (names
-  to be picked from what LocalAI's gallery offers), all at Q4. If the 27B takes more than a few
-  minutes per note, or its answers are no better than the smaller ones on the same notes, use
-  the smaller model. The setting is one env variable, so swapping is a one-line change.
+- A model chosen from the bake-off, between the two the owner has found, both at Q4:
+  - `qwen3.8-27b-jumbo-fusion-q4` (large, slowest).
+  - `qwen3-vl-8b-instruct` (about 8B, roughly a third of the size, so expected to be
+    several times faster). It is a vision-language model, but the vision part is unused: L1
+    sends text only. Use the **Instruct** build, not a Thinking one, so there is no hidden
+    reasoning text to pay for.
+  - Optional third: a 3B to 4B instruct model, only if both of the above are too slow.
+
+  If the 27B takes more than a few minutes per note, or its answers are no better than the 8B's
+  on the same notes, use the 8B. The setting is one env variable, so swapping is a one-line
+  change.
 
 ## 5.7 Data changes
 
@@ -231,8 +237,10 @@ files the owner can edit or delete. Reverting the code leaves the share valid fo
 3. **One note, one job, one invocation.** Simple, predictable load for a CPU-only machine.
 4. **Local only.** Remote providers and the spend cap arrive with `escalate`, later.
 
-5. **Start the bake-off with `qwen3.8-27b-jumbo-fusion-q4`** (the owner's choice), and judge it on
-   measured seconds per note and answer quality against a smaller model, not on its size.
+5. **Bake-off between `qwen3.8-27b-jumbo-fusion-q4` and `qwen3-vl-8b-instruct`** (the owner's
+   choices), judged on measured seconds per note and answer quality on the same notes, not on
+   size. Recommendation: expect the 8B to be the working model and the 27B to be kept only if
+   it is clearly better.
 
 ### Open for the owner
 
