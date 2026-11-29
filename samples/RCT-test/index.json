@@ -2,6 +2,7 @@
   "jobs": [
     {
       "attempts": 1,
+      "created": "2026-11-28T12:00:00+00:00",
       "etag": "sha256:7eb643bc98566c92eb13fab3cfe2a911c110a0d6d77c58b4b25d6cd60371ee7a",
       "id": "j-0001",
       "kind": "prompt",
@@ -9,10 +10,12 @@
       "status": "done",
       "tags": [],
       "target": "th-0001",
-      "type": "job"
+      "type": "job",
+      "updated": "2026-11-28T12:01:00+00:00"
     },
     {
       "attempts": 0,
+      "created": "2026-11-28T14:00:00+00:00",
       "etag": "sha256:a73be50d259c0cff5119fca72366730d135b461356d0045aa9520f26b5719056",
       "id": "j-0003",
       "kind": "escalate",
@@ -20,17 +23,20 @@
       "status": "queued",
       "tags": [],
       "target": "th-0002",
-      "type": "job"
+      "type": "job",
+      "updated": "2026-11-28T14:00:00+00:00"
     }
   ],
   "problems": [],
   "proposals": [
     {
       "created": "2026-11-27T09:01:00+00:00",
+      "decided_at": "2026-11-27T09:05:00+00:00",
       "etag": "sha256:ef217ef6de657b1b4de11c0c87678be4705bb9e924d4949e834beaa26d0e867a",
       "id": "p-0001",
       "operation": "append",
       "path": "proposals/p-0001-rejected-answer.md",
+      "source_job": "j-0002",
       "status": "rejected",
       "tags": [],
       "target_id": "th-0002",
