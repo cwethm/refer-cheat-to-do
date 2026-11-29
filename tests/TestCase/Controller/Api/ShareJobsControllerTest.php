@@ -41,14 +41,18 @@ class ShareJobsControllerTest extends TestCase
     /**
      * @param array<string, mixed>|string $body
      */
-    private function postJson(array|string $body, bool $withCsrf = true, string $contentType = 'application/json'): void
-    {
+    private function postJson(
+        array|string $body,
+        bool $withCsrf = true,
+        string $contentType = 'application/json',
+        string $url = self::URL,
+    ): void {
         $headers = ['Accept' => 'application/json', 'Content-Type' => $contentType];
         if ($withCsrf) {
             $headers['X-CSRF-Token'] = $this->csrfToken;
         }
         $this->configRequest(['headers' => $headers]);
-        $this->post(self::URL, is_string($body) ? $body : (string)json_encode($body));
+        $this->post($url, is_string($body) ? $body : (string)json_encode($body));
     }
 
     /**
@@ -72,6 +76,16 @@ class ShareJobsControllerTest extends TestCase
         $this->signIn(1);
 
         $this->postJson(['kind' => 'apply', 'target' => 'p-0002'], false);
+
+        $this->assertResponseCode(403);
+        $this->assertCount(2, $this->jobFiles($this->root));
+    }
+
+    public function testJsonExtensionDoesNotBypassCsrfAndNothingIsWritten(): void
+    {
+        $this->signIn(1);
+
+        $this->postJson(['kind' => 'apply', 'target' => 'p-0002'], false, 'application/json', self::URL . '.json');
 
         $this->assertResponseCode(403);
         $this->assertCount(2, $this->jobFiles($this->root));
