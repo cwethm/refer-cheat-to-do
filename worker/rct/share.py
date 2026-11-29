@@ -31,6 +31,10 @@ class ShareError(Exception):
     """Share unreachable, refused us, or sent something unusable (exit code 3)."""
 
 
+class FileTooLarge(ShareError):
+    """A file or listing is over the size the worker reads."""
+
+
 class ConflictError(Exception):
     """A conditional write found the file changed (exit code 4)."""
 
@@ -72,7 +76,8 @@ class LocalShare:
         data = file.read_bytes()
         return Document(data, "sha256:" + hashlib.sha256(data).hexdigest())
 
-    def write(self, path: str, data: bytes, if_match: str | None = None, if_none_match: bool = False) -> None:
+    def write(self, path: str, data: bytes, if_match: str | None = None, if_none_match: bool = False) -> str | None:
+        """Write a file under a condition; returns the new ETag."""
         target = self.root / path
         directory_fd = os.open(target.parent, os.O_RDONLY)
         try:
@@ -89,6 +94,7 @@ class LocalShare:
                         os.fchmod(output.fileno(), stat.S_IMODE(target.stat().st_mode))
                     output.write(data)
                 os.replace(temporary, target)
+            return "sha256:" + hashlib.sha256(data).hexdigest()
         finally:
             os.close(directory_fd)
 
@@ -124,7 +130,7 @@ class WebDavShare:
             with self._opener.open(request, timeout=TIMEOUT_SECONDS) as response:
                 data = response.read(cap + 1)
                 if len(data) > cap:
-                    raise ShareError(f"{self.host}: response too large")
+                    raise FileTooLarge(f"{self.host}: response too large")
                 return response.status, data, response.headers
         except urllib.error.HTTPError as error:
             error.close()
@@ -190,19 +196,24 @@ class WebDavShare:
         etag = (headers.get("ETag") or "").strip()
         return Document(data, etag)
 
-    def write(self, path: str, data: bytes, if_match: str | None = None, if_none_match: bool = False) -> None:
-        headers = {"Content-Type": "application/json"}
+    def write(self, path: str, data: bytes, if_match: str | None = None, if_none_match: bool = False) -> str | None:
+        """PUT a file under a condition; returns the new ETag when the server reports it, else None."""
+        kind = "application/json" if path.endswith(".json") else "text/markdown; charset=utf-8"
+        headers = {"Content-Type": kind}
         if if_match is not None:
             if not if_match.strip():
                 raise ShareError(f"{self.host}: missing ETag for {path}")
             headers["If-Match"] = if_match
         elif if_none_match:
             headers["If-None-Match"] = "*"
-        status, _, _ = self._request("PUT", self._url(path), headers, data)
+        status, _, response_headers = self._request("PUT", self._url(path), headers, data)
         if status == 412:
             raise ConflictError(f"{self.host}: {path} changed during the run")
+        if status == 409:
+            raise ShareError(f"{self.host}: the folder for {path} does not exist")
         if status not in (200, 201, 204):
             self._fail(status)
+        return (response_headers.get("ETag") or response_headers.get("OC-ETag") or "").strip() or None
 
 
 def share_from_env(env=None) -> WebDavShare:

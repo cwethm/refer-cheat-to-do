@@ -38,8 +38,8 @@ can offer every MVP action without a second interface or a network service.
    - Lock: its own lock file next to the poll state (`act.lock`). A second `act` prints `busy`, exit 0.
    - Lists `jobs/`, and for every `queued` job of kind `apply`, `reject` or `edit` (oldest first,
      at most 20 per run): marks it `running` with a 5 minute lease, does the action, marks it `done`
-     or `failed` with `reason`. An expired lease returns a `running` job to `queued` and counts an attempt;
-     at most 3 attempts.
+     or `failed` with `reason`. A `running` job whose lease expired is claimed again and counts an
+     attempt; a job that has used its 3 attempts becomes `failed` (`gave up after 3 attempts`).
    - Finishes by running the poll logic (fingerprint, reindex if changed) so the viewer sees the
      result without waiting for the next poll. `busy` from the poll lock is not an error.
    - Exit codes as for `poll`: 0 ok/idle/busy, 1 ok but a job failed (the owner can see why), 2 config,
@@ -53,6 +53,8 @@ can offer every MVP action without a second interface or a network service.
    - `edit`, `action: append_note`: the note text is the job body (max 2,000 characters). It is appended
      to the end of the file as a new paragraph `> note YYYY-MM-DD: text` (single blockquote, no HTML, no
      markers; a text containing `<!-- rct:` has the sequence escaped). Allowed on tasks and on threads.
+     The file's `modified:` line is updated, as it is for `set_status` and for every append that
+     accepting a proposal makes to a thread.
    - `prompt`: `target` is a thread id, `prompt` is its `q-` id, the prompt text is the job body (max
      4,000 characters). Handled by `run` (model lane), see 3.
 3. **`run` handles `prompt` jobs** (L1 defined `run` for inbox notes). Order per invocation: a queued
@@ -76,8 +78,9 @@ can offer every MVP action without a second interface or a network service.
    `If-None-Match: *`; a 412 means someone else took it, so the next id is tried (at most 5 times).
    This makes the viewer and the worker safe writers into the same folder with no shared lock.
    Task ids (L1) are allocated the same way and under the `act`/CLI lock.
-5. **Index.** `index.json` job entries gain `created`, `updated`, `reason` and `action`. Jobs listed are
-   those not `done`, plus those `done` within the last 14 days, so the index does not grow forever
+5. **Index.** `index.json` job entries gain `kind`, `target`, `attempts`, `created`, `updated`,
+   `reason`, `action` and `result_id`. `queued` and `running` jobs are always listed; `done` and
+   `failed` jobs only while `updated` is within the last 14 days, so the index does not grow forever
    (the files stay). Proposal entries gain `source_job`, `decided_at`, `result_id`.
 6. **Huginn.** Two wrappers and agents: `rct-act.sh` every **1 minute**, `rct-run.sh` every **5 minutes**
    (L1). Both feed the existing failure trigger and hourly digest (exit codes 2, 3, 4 only).

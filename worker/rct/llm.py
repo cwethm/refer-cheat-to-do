@@ -37,6 +37,7 @@ class LlmConfig:
     max_tokens: int
     max_note_bytes: int
     json_mode: bool
+    answer_tokens: int = 600
 
 
 @dataclass(frozen=True)
@@ -98,6 +99,7 @@ def llm_from_env(env=None) -> LlmConfig:
         max_tokens=_number(env, "RCT_LLM_MAX_TOKENS", 400, 16, 4096),
         max_note_bytes=_number(env, "RCT_LLM_MAX_NOTE_BYTES", 4096, 64, 65536),
         json_mode=env.get("RCT_LLM_JSON_MODE", "on").strip().lower() not in ("off", "0", "false", "no"),
+        answer_tokens=_number(env, "RCT_LLM_ANSWER_TOKENS", 600, 16, 4096),
     )
 
 

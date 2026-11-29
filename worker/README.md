@@ -1,7 +1,8 @@
-# Worker (schema validator, reindex, WebDAV, poll, LocalAI dry run)
+# Worker (schema validator, reindex, WebDAV, poll, LocalAI, job lanes)
 
 Python reference code for the Nextcloud/Huginn plan (`docs/plan-nextcloud-huginn.md`).
-Validates files against `docs/schema-1.md`, reindexes the share, and can dry-run task extraction.
+Validates files against `docs/schema-1.md`, reindexes the share, dry-runs task extraction, and
+processes job files (`act`, `run`, `apply`, `reject`; contract: `docs/slices/worker-2-job-actions.md`).
 
 ```
 pip install -r requirements.txt
@@ -74,7 +75,8 @@ and retries once if the reply is invalid.
 | `RCT_LLM_MODEL` | required | model id as listed by `/v1/models` |
 | `RCT_LLM_KEY_FILE` | none | file holding an API key (`chmod 600`); omit while the server is open |
 | `RCT_LLM_TIMEOUT` | `1800` | seconds to wait for a reply (a CPU-only 27B model is slow) |
-| `RCT_LLM_MAX_TOKENS` | `400` | reply length cap |
+| `RCT_LLM_MAX_TOKENS` | `400` | reply length cap for `extract` |
+| `RCT_LLM_ANSWER_TOKENS` | `600` | reply length cap for a thread prompt answer (`run`) |
 | `RCT_LLM_MAX_NOTE_BYTES` | `4096` | a longer note is refused, never truncated |
 | `RCT_LLM_JSON_MODE` | `on` | set `off` if the backend rejects `response_format` |
 
@@ -82,3 +84,27 @@ Exit codes: `0` ok, `1` note refused or reply invalid twice, `2` config or unrea
 LocalAI unreachable, slow or refusing. `bin/rct-extract.sh NOTE.md` runs it with the settings from
 `/etc/rct/env`. Setup on the Huginn host and the model comparison: `docs/huginn-setup.md`
 section 10.
+
+## Job lanes (`act`, `run`, `apply`, `reject`)
+
+The viewer never writes records. It drops a job file into `jobs/`; the worker does the write
+(`docs/slices/worker-2-job-actions.md`, `docs/schema-1.md`). Two lanes, each with its own lock, so a
+slow model call never delays a quick owner action. All use the same settings and `--webdav` flag as
+`poll`; a lane that changed anything finishes by polling, so the viewer sees the result.
+
+| Command | Wrapper | Does |
+| --- | --- | --- |
+| `python -m rct act --webdav` | `bin/rct-act.sh` | the fast lane, never calls the model: `apply`, `reject` and `edit` jobs (`set_status`, `append_note`), up to 20 per run |
+| `python -m rct run --webdav` | `bin/rct-run.sh` | the model lane, one job per run: a `prompt` job (thread question) first, then an inbox note that is new or changed, which becomes a pending proposal |
+| `python -m rct apply p-0007 --webdav` | `bin/rct-decide.sh apply p-0007` | accept a pending proposal (creates the task, or appends the exchange to the thread) |
+| `python -m rct reject p-0007 --webdav` | `bin/rct-decide.sh reject p-0007` | reject it (a rejected answer keeps the question and a pointer note) |
+
+Output is `idle`, `busy` (the lane lock is held), or one line per job handled. Exit codes: `0` ok,
+`1` a job failed (the reason is in the job file and the viewer), `2` config or usage (a proposal id
+must look like `p-0007`), `3` share or model unreachable, `4` write conflict (run again).
+
+Every write uses `If-Match` or `If-None-Match: *`. Job and proposal ids are allocated that way too, so
+the viewer and the worker never need a shared lock. Job text and model text are validated and have
+`<!-- rct:` escaped before they reach a file; job files are treated as untrusted input. Jobs of kind
+`escalate` are left untouched (remote providers are not built yet). Huginn agents and intervals:
+`docs/huginn-setup.md`.
