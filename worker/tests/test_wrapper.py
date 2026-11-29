@@ -6,9 +6,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from tests.test_llm import StubLlm
 from tests.test_webdav import PASSWORD, StubServer
 
 WRAPPER = Path(__file__).resolve().parents[1] / "bin" / "rct-poll.sh"
+EXTRACT_WRAPPER = Path(__file__).resolve().parents[1] / "bin" / "rct-extract.sh"
 
 
 class WrapperTest(unittest.TestCase):
@@ -70,6 +72,42 @@ class WrapperTest(unittest.TestCase):
         code, output = self.run_wrapper()
         self.assertEqual(code, 2)
         self.assertIn("RCT_PYTHON", output)
+
+
+class ExtractWrapperTest(unittest.TestCase):
+    def setUp(self):
+        self.stub = StubLlm()
+        self.addCleanup(self.stub.close)
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.folder = Path(self.tmp.name)
+        self.env_file = self.folder / "env"
+        self.env_file.write_text(
+            f"RCT_PYTHON={sys.executable}\nRCT_LLM_URL={self.stub.url}\nRCT_LLM_MODEL=test-model\n", encoding="utf-8"
+        )
+        os.chmod(self.env_file, 0o644)
+        (self.folder / "note.md").write_text("Call the plumber Tuesday.", encoding="utf-8")
+
+    def run_wrapper(self, *args):
+        env = {"PATH": os.environ["PATH"], "RCT_ENV_FILE": str(self.env_file)}
+        result = subprocess.run(
+            [str(EXTRACT_WRAPPER), *args], env=env, capture_output=True, text=True, timeout=30, cwd=self.folder
+        )
+        return result.returncode, result.stdout + result.stderr
+
+    def test_is_executable(self):
+        self.assertTrue(EXTRACT_WRAPPER.stat().st_mode & stat.S_IXUSR)
+
+    def test_extracts_a_relative_note_path(self):
+        code, output = self.run_wrapper("note.md")
+        self.assertEqual(code, 0)
+        self.assertIn("1. Call the plumber", output)
+
+    def test_needs_exactly_one_note(self):
+        for args in ((), ("a.md", "b.md")):
+            code, output = self.run_wrapper(*args)
+            self.assertEqual((code, "usage" in output), (2, True))
+        self.assertEqual(self.stub.requests, [])
 
 
 if __name__ == "__main__":

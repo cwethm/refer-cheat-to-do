@@ -184,7 +184,9 @@ auditable, and means no extra network service to secure. The worker is a CLI onl
 
 ## Remaining open questions
 
-- Which LocalAI model to start with (recommended: Qwen2.5-3B-Instruct Q4_K_M; server RAM to confirm)?
+- Which LocalAI model to keep. The owner is trying `qwen3.8-27b-jumbo-fusion-q4` on a CPU-only
+  machine (8 cores, 23 GB RAM, no GPU). It will be compared with a smaller model by the L1 bake-off
+  (`docs/slices/localai-1-inbox-task-proposals.md`) on measured time per note and answer quality.
 - Freezing schema 1 happens after Phase 1 sample files and viewer validate it.
 
 ## What happens to the old roadmap
