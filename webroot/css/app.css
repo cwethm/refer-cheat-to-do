@@ -211,7 +211,7 @@ input::placeholder, textarea::placeholder { color: #8b958e; }
     .pagination { flex-wrap: wrap; }
 }
 
-/* Read-only share views (slice V1) */
+/* Share views (slice V1) */
 .filter-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 0.8rem; margin-bottom: 0.8rem; }
 .filter-row select { width: auto; min-width: 9rem; }
 .tag-chip { padding: 0.15rem 0.6rem; border-radius: 999px; background: var(--mint); color: var(--accent-dark); font-size: 0.82rem; list-style: none; }
@@ -226,7 +226,23 @@ input::placeholder, textarea::placeholder { color: #8b958e; }
 .share-prompt { font-weight: 600; white-space: pre-wrap; }
 .share-entry-answer { padding-left: 0.8rem; border-left: 3px solid var(--mint); }
 .notice.is-error[data-share-error] { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; }
+
+/* Write actions and the queue (slice V2) */
+.share-actions { display: grid; gap: 0.9rem; margin-top: 1.25rem; padding-top: 1rem; border-top: 1px solid var(--line); }
+.share-actions h4 { margin: 0; font-size: 1.05rem; }
+.share-actions p, .share-actions .result-summary { margin: 0; }
+.share-actions textarea { min-height: 6rem; }
+.share-action-row { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.share-actions .notice { min-height: 0; margin: 0; }
+.share-job-list { display: grid; gap: 0.4rem; margin: 0; padding: 0; list-style: none; }
+.share-job { padding: 0.45rem 0.7rem; border: 1px solid var(--line); border-radius: 0.5rem; background: #fff; overflow-wrap: anywhere; }
+.share-job.is-failed, .record-item.is-failed { border-color: #edd3cb; border-left: 4px solid var(--coral); background: #fff8f6; }
+.share-job.is-failed { color: var(--coral); font-weight: 650; }
+.job-state { padding: 0.15rem 0.6rem; border-radius: 999px; background: var(--mint); color: var(--accent-dark); font-size: 0.85rem; font-weight: 650; overflow-wrap: anywhere; }
+.job-state.is-failed { background: var(--coral); color: #fff; }
+.job-state.is-queued, .job-state.is-running { background: #fff3d6; color: #6b4a00; }
 @media (max-width: 640px) {
     .filter-row select { flex: 1 1 40%; }
     .share-detail { padding: 1rem; }
+    .share-action-row .button { flex: 1 1 100%; }
 }
