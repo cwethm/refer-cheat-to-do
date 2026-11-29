@@ -242,8 +242,12 @@ files the owner can edit or delete. Reverting the code leaves the share valid fo
    size. Recommendation: expect the 8B to be the working model and the 27B to be kept only if
    it is clearly better.
 
+### Answered by the owner
+
+- The LocalAI endpoint is reachable from the automation host over public HTTPS, and `qwen3-vl-8b-instruct`
+  is installed there. **It currently answers without an API key.** The owner sets a key in LocalAI
+  before the worker is deployed; the worker already reads it from `RCT_LLM_KEY_FILE`.
+
 ### Open for the owner
 
-- Does the LocalAI endpoint require an API key?
-- Is the LocalAI machine reachable from the automation host (same network or public HTTPS)?
 - Roughly 10 real notes to use for the bake-off.
