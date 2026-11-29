@@ -1,9 +1,14 @@
 import { expect, test } from '@playwright/test';
 import { account } from './environment.mjs';
+import { resetShare } from './share-fixture.mjs';
 
 /**
- * Read-only share views, served from samples/RCT-test through the local share source.
+ * Read-only share views, served from a throwaway copy of samples/RCT-test through the local share source.
  */
+test.beforeEach(async () => {
+    await resetShare();
+});
+
 async function signIn(page) {
     await page.goto('/app');
     await page.getByLabel('Email', { exact: true }).fill(account.email);

@@ -16,8 +16,12 @@ differs in your Huginn version, trust the agent's help panel and note the differ
 
 Two servers are involved. The **automation host** runs Nextcloud and Huginn. The **app server** runs
 the CakePHP viewer. This slice installs the worker on the automation host, because Huginn can only
-run commands on its own host. The viewer needs no change: it already reads `index.json` from
-Nextcloud over WebDAV, so the two servers never talk to each other.
+run commands on its own host. The viewer reads `index.json` from Nextcloud over WebDAV, so the two
+servers never talk to each other.
+
+Since slice V2 the viewer also **writes**: Accept, Reject, Mark done, notes and questions each create one
+new file in the share's `jobs/` folder (see "Viewer write access" in section 8). The Nextcloud account
+the viewer uses (`SHARE_WEBDAV_USER`) must therefore be able to **edit the shared folder**, not only read it.
 
 ```
 Huginn Shell Command Agent  every 5 minutes     rct-poll.sh   reindex when an ETag changed
@@ -271,8 +275,15 @@ no failure digest; it mails you whatever the scripts write to stderr.
   own locks, so a slow model call never blocks the fast lane.
 - A lane that changed something reindexes straight afterwards, so a job's new status shows in the
   viewer without waiting for the next poll.
-- The bot account needs **edit** rights on the shared folder: the viewer's write actions create job
-  files as the bot, and the worker edits tasks, threads and proposals as the bot.
+- **Viewer write access.** The bot account needs **edit** rights on the shared folder: the worker
+  edits tasks, threads and proposals as the bot, and the viewer creates job files as the bot. The
+  viewer only ever creates new `jobs/j-NNNN.md` files, written so that an existing file is never
+  replaced, and never changes a task, thread, proposal or `index.json`. A viewer pointed at a
+  read-only share still shows everything, and each action fails with "the share is unavailable".
+- A viewer job waits in `jobs/` until a lane picks it up: Accept, Reject, Mark done and notes are
+  handled by `act` (about a minute), questions by `run` (up to one `run` interval plus the model's
+  time). The viewer's Queue view flags a job that waits much longer than that, which usually means
+  the lane's cron line or Huginn agent is not running.
 - Nextcloud's ETag has one-second granularity: two writes in the same second to one file keep the
   same ETag, so a stale `If-Match` can be accepted if a person saves within the same second as the
   worker's own write. The worker's conflict check is therefore best effort at that scale; it

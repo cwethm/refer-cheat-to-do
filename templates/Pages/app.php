@@ -78,6 +78,7 @@ $this->disableAutoLayout();
                     <button class="view-button" type="button" data-view="share-threads" aria-pressed="false">Research threads</button>
                     <button class="view-button" type="button" data-view="share-search" aria-pressed="false">Search</button>
                     <button class="view-button" type="button" data-view="share-proposals" aria-pressed="false">Proposals</button>
+                    <button class="view-button" type="button" data-view="share-queue" aria-pressed="false">Queue</button>
                     <button class="view-button is-current" type="button" data-view="dashboard" aria-pressed="true">Today</button>
                     <button class="view-button" type="button" data-view="inbox" aria-pressed="false">ToDos</button>
                     <button class="view-button" type="button" data-view="projects" aria-pressed="false">Projects</button>
@@ -96,7 +97,8 @@ $this->disableAutoLayout();
                 'share-tasks' => ['Active tasks', 'Open and in-progress tasks from the share.', ['', 'open', 'doing']],
                 'share-threads' => ['Research threads', 'Active and parked threads from the share.', ['', 'active', 'parked']],
                 'share-search' => ['Search', 'Find a task, thread or proposal by title, tag or id.', null],
-                'share-proposals' => ['Proposals', 'Machine-made changes waiting for your review. Read-only for now.', null],
+                'share-proposals' => ['Proposals', 'Machine-made changes waiting for your review. Accept or reject queues a job; the worker applies it within about two minutes.', null],
+                'share-queue' => ['Queue', 'Jobs waiting for the worker, running, failed, or finished in the last 14 days. This list refreshes itself while it is open.', null],
             ];
             foreach ($shareViews as $key => [$label, $hint, $statuses]) :
                 ?>
@@ -110,6 +112,11 @@ $this->disableAutoLayout();
                         <input id="share-search-input" type="search" maxlength="100" autocomplete="off">
                         <button class="button button-primary" type="submit">Find</button>
                     </form>
+                    <?php elseif ($key === 'share-queue') : ?>
+                    <div class="filter-row">
+                        <button class="button button-quiet" type="button" data-share-refresh>Refresh</button>
+                        <span class="result-summary" data-share-refreshed></span>
+                    </div>
                     <?php elseif ($statuses !== null) : ?>
                     <div class="filter-row">
                         <label for="<?= h($key) ?>-status">Status</label>
@@ -131,6 +138,7 @@ $this->disableAutoLayout();
                     <ul class="record-list" data-share-list></ul>
                     <p class="empty-copy" data-share-empty hidden></p>
                 </div>
+                <?php if ($key !== 'share-queue') : ?>
                 <section class="surface share-detail" data-share-detail aria-label="Record detail" hidden>
                     <div class="section-heading">
                         <div>
@@ -143,7 +151,35 @@ $this->disableAutoLayout();
                     <ul class="tag-list" data-share-detail-tags></ul>
                     <ul class="tag-list" data-share-detail-links aria-label="Linked records"></ul>
                     <div class="share-body" data-share-detail-body></div>
+                    <section class="share-actions" data-share-actions aria-labelledby="<?= h($key) ?>-actions-title" hidden>
+                        <h4 id="<?= h($key) ?>-actions-title">Actions</h4>
+                        <p class="result-summary">An action is queued for the worker, not done at once. It usually takes about two minutes.</p>
+                        <div class="share-action-row" data-share-action-group="proposal" hidden>
+                            <button class="button button-primary" type="button" data-share-action="apply">Accept</button>
+                            <button class="button button-danger" type="button" data-share-action="reject">Reject</button>
+                        </div>
+                        <div class="share-action-row" data-share-action-group="status" hidden>
+                            <button class="button button-secondary" type="button" data-share-action="status">Mark done</button>
+                        </div>
+                        <form class="form-stack" data-share-note-form novalidate hidden>
+                            <label for="<?= h($key) ?>-note-text">Add a note</label>
+                            <textarea id="<?= h($key) ?>-note-text" rows="3" data-share-note-text aria-describedby="<?= h($key) ?>-note-count"></textarea>
+                            <p class="result-summary" id="<?= h($key) ?>-note-count" data-share-count="2000">0 of 2,000 characters</p>
+                            <div><button class="button button-secondary" type="submit">Add note</button></div>
+                        </form>
+                        <form class="form-stack" data-share-prompt-form novalidate hidden>
+                            <label for="<?= h($key) ?>-prompt-text">Ask local AI</label>
+                            <textarea id="<?= h($key) ?>-prompt-text" rows="3" data-share-prompt-text aria-describedby="<?= h($key) ?>-prompt-hint <?= h($key) ?>-prompt-count"></textarea>
+                            <p class="result-summary" id="<?= h($key) ?>-prompt-hint">The answer comes back later as a pending proposal under Proposals, usually within a few minutes.</p>
+                            <p class="result-summary" id="<?= h($key) ?>-prompt-count" data-share-count="4000">0 of 4,000 characters</p>
+                            <div><button class="button button-secondary" type="submit">Ask local AI</button></div>
+                        </form>
+                        <p class="notice" data-share-action-status role="status" aria-live="polite" hidden></p>
+                        <p class="notice is-error" data-share-action-error role="alert" hidden></p>
+                        <ul class="share-job-list" data-share-record-jobs aria-label="Jobs for this record" hidden></ul>
+                    </section>
                 </section>
+                <?php endif; ?>
             </section>
             <?php endforeach; ?>
             <section id="dashboard-view" class="view-panel" aria-labelledby="dashboard-title">
