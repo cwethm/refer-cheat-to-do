@@ -1,4 +1,4 @@
-# Worker (schema validator, reindex, WebDAV)
+# Worker (schema validator, reindex, WebDAV, poll)
 
 Python reference code for the Nextcloud/Huginn plan (`docs/plan-nextcloud-huginn.md`).
 Currently only validates files against `docs/schema-1.md`.
@@ -42,11 +42,20 @@ The URL must be `https` (plain `http` is accepted only for localhost). Redirects
 Exit codes: `0` ok, `1` ok with problems listed in the index, `2` usage or config error,
 `3` share unreachable or refused, `4` write conflict (run again).
 
-Scheduler example (Huginn Shell Command agent or cron):
-
-```
-RCT_WEBDAV_URL=... RCT_WEBDAV_USER=... RCT_WEBDAV_ROOT=... RCT_PASSWORD_FILE=/etc/rct/password \
-  python3 -m rct reindex --webdav
-```
-
 Then set `SHARE_SOURCE=webdav` (and the matching `SHARE_*` settings) for the viewer.
+
+## Scheduled poll
+
+`python -m rct poll --webdav` is the command a scheduler runs. It lists the share (no file bodies are
+fetched), hashes every file's ETag in `tasks`, `threads`, `jobs` and `proposals`, and reindexes only
+when that fingerprint differs from the one saved after the last successful run. `index.json` is not
+part of the fingerprint, so the worker's own write never starts another run.
+
+Output is one line: `unchanged`, `busy` (another poll holds the lock), or the reindex line. It uses
+the same settings and exit codes as `reindex --webdav`, plus `RCT_STATE_FILE` (default
+`~/.local/state/rct/poll.json`, mode 600, hashes and a timestamp only). The state is only a cache:
+delete it to force one reindex. A failed run does not update it, so the next poll retries.
+
+`bin/rct-poll.sh` is the fixed command line for Huginn or cron. It reads its settings from
+`/etc/rct/env` (see `rct.env.example`) rather than from the caller. Setup, the Huginn agents and the
+failure digest: `docs/huginn-setup.md`.

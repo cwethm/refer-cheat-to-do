@@ -74,8 +74,14 @@ class StubServer:
                     for path in sorted(stub.files)
                     if path.rsplit("/", 1)[0] == folder and "/" in path
                 ] + (stub.extra_hrefs if folder == "tasks" else [])
+                def etag(href):
+                    if stub.mode == "no_listing_etag":
+                        return ""
+                    return f'<d:getetag>"v{stub.versions.get(href[len(PREFIX):], 1)}"</d:getetag>'
+
                 items = "".join(
-                    f"<d:response><d:href>{quote(h, safe='/%')}</d:href><d:propstat><d:prop><d:resourcetype/></d:prop></d:propstat></d:response>"
+                    f"<d:response><d:href>{quote(h, safe='/%')}</d:href><d:propstat><d:prop><d:resourcetype/>"
+                    f"{etag(h)}</d:prop></d:propstat></d:response>"
                     for h in hrefs
                 )
                 items = (
