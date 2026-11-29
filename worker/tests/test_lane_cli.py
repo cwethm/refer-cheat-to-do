@@ -68,6 +68,16 @@ class LaneCliTest(unittest.TestCase):
         self.assertEqual({j["id"]: j["status"] for j in index["jobs"]}["j-0004"], "done")
         self.assertNotIn(PASSWORD, self.out + self.err)
 
+    def test_a_lane_that_changed_something_reindexes_even_when_the_fingerprint_is_unchanged(self):
+        with patch("rct.__main__.fingerprint", return_value="sha256:same"):
+            self.assertEqual(self.cli("poll", "--webdav"), 0)
+            self.put("jobs/j-0004.md", EDIT_JOB)
+            self.assertEqual(self.cli("act", "--webdav"), 0)
+        self.assertIn("j-0004 edit done", self.out)
+        self.assertNotIn("unchanged", self.out)
+        index = json.loads(self.stub.files["index.json"])
+        self.assertEqual({j["id"]: j["status"] for j in index["jobs"]}["j-0004"], "done")
+
     def test_an_idle_act_reads_no_job_and_writes_nothing(self):
         self.put("jobs/j-0004.md", EDIT_JOB)
         self.cli("act", "--webdav")

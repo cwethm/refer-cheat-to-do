@@ -51,14 +51,14 @@ def _reindex(share) -> int:
     return 1 if index["problems"] else 0
 
 
-def _poll(share, state_file) -> int:
+def _poll(share, state_file, force=False) -> int:
     try:
         with state_lock(state_file) as acquired:
             if not acquired:
                 print("busy")
                 return 0
             current = fingerprint(share)
-            if load_state(state_file) == current:
+            if not force and load_state(state_file) == current:
                 print("unchanged")
                 return 0
             code = _reindex(share)
@@ -90,7 +90,9 @@ def _lane(share, name: str, state_file: Path, runner) -> int:
         print(line, file=sys.stderr)
     code = result.code
     if result.changed:
-        code = worst(code, _poll(share, state_file))
+        # Nextcloud keeps the same ETag for two writes in one second, so a poll that indexed the job as
+        # `running` can see an unchanged fingerprint after the lane wrote `done`. Reindex regardless.
+        code = worst(code, _poll(share, state_file, force=True))
     return code
 
 
