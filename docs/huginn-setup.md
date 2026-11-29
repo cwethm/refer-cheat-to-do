@@ -200,9 +200,11 @@ Put it in the crontab of the user that owns `/etc/rct/poll-password` and `/var/l
    and `output: unchanged`.
 3. In Nextcloud, edit a task title and save. Within 5 minutes the new title shows in `/app`.
 4. Leave it idle for a few intervals. In Nextcloud, `index.json` > Versions must show no new version.
-5. Break it on purpose: set a wrong `RCT_WEBDAV_ROOT` in `/etc/rct/env`. The next poll exits `3`,
-   and within the hour one digest email arrives. Fix the setting; the next poll recovers by itself
-   and the emails stop.
+5. Break it on purpose: in `/etc/rct/env` set `RCT_WEBDAV_URL=https://127.0.0.1:9/dav` (nothing
+   listens there). The next poll exits `3` and the Trigger Agent emits a message. To avoid waiting
+   an hour, run "RCT failure digest" once with "Run" and check the email arrives. Restore the URL;
+   the next poll recovers by itself and no more emails follow. Do not break it with a wrong user or
+   password: repeated failed logins can trip Nextcloud's brute-force protection for this host.
 
 ## 8. Behaviour to know
 
@@ -224,6 +226,7 @@ Put it in the crontab of the user that owns `/etc/rct/poll-password` and `/var/l
 | `exit_status: 3` and a 401 message | The app password is wrong or revoked; update `/etc/rct/poll-password` |
 | `exit_status: 3` mentioning ETag | The share did not return ETags for a listing; the poll cannot detect changes safely |
 | `exit_status: 4` repeatedly | Something else keeps writing `index.json`; check Nextcloud's activity for `index.json` |
+| Poll says `indexed 0 record(s)` or the viewer is empty, no errors | `RCT_WEBDAV_ROOT` does not match the viewer's `SHARE_WEBDAV_ROOT`: a folder that does not exist counts as empty, it is not an error |
 | Viewer never updates, no failures | Huginn not running, or the agent is disabled; run `rct-poll.sh` by hand |
 | Works with `sudo -u huginn` but fails inside Huginn with "permission denied" | Huginn's service sandbox (systemd hardening) may block `/etc/rct` or `/var/lib/rct`; check `systemctl cat` for the Huginn services and allow those paths |
 | `exit_status: 3` only from Huginn | The automation host cannot reach Nextcloud's public URL; run `curl -I` on it with the `RCT_WEBDAV_URL` |
