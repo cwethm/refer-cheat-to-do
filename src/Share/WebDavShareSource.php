@@ -11,6 +11,13 @@ use Throwable;
  */
 class WebDavShareSource implements ShareSource
 {
+    /**
+     * @param \Cake\Http\Client $client HTTP client.
+     * @param string $baseUrl WebDAV base URL.
+     * @param string $user Account name.
+     * @param string $password App password.
+     * @param string $root Share root folder.
+     */
     public function __construct(
         private Client $client,
         private string $baseUrl,
@@ -20,6 +27,9 @@ class WebDavShareSource implements ShareSource
     ) {
     }
 
+    /**
+     * @inheritDoc
+     */
     public function read(string $path): ?string
     {
         $segments = array_filter(

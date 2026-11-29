@@ -131,9 +131,13 @@ class ShareServiceTest extends TestCase
     private function webDavClient(array $responses): Client
     {
         return new class ($responses) extends Client {
-            /** @var list<string> */
+            /**
+             * @var list<string>
+             */
             public array $urls = [];
-            /** @var array<string, mixed> */
+            /**
+             * @var array<string, mixed>
+             */
             public array $lastOptions = [];
 
             /**

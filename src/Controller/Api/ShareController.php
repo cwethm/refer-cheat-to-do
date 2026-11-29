@@ -13,6 +13,11 @@ use Cake\Http\Response;
  */
 class ShareController extends AppController
 {
+    /**
+     * Return the share index.
+     *
+     * @return \Cake\Http\Response
+     */
     public function index(): Response
     {
         $this->requireUserId();
@@ -26,6 +31,12 @@ class ShareController extends AppController
         return $this->respond($index);
     }
 
+    /**
+     * Return one record with its body.
+     *
+     * @param string $id Record id.
+     * @return \Cake\Http\Response
+     */
     public function view(string $id): Response
     {
         $this->requireUserId();
