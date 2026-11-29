@@ -74,6 +74,10 @@ $this->disableAutoLayout();
                     <h1>Make room for what matters.</h1>
                 </div>
                 <nav class="view-nav" aria-label="Workspace views">
+                    <button class="view-button" type="button" data-view="share-tasks" aria-pressed="false">Active tasks</button>
+                    <button class="view-button" type="button" data-view="share-threads" aria-pressed="false">Research threads</button>
+                    <button class="view-button" type="button" data-view="share-search" aria-pressed="false">Search</button>
+                    <button class="view-button" type="button" data-view="share-proposals" aria-pressed="false">Proposals</button>
                     <button class="view-button is-current" type="button" data-view="dashboard" aria-pressed="true">Today</button>
                     <button class="view-button" type="button" data-view="inbox" aria-pressed="false">ToDos</button>
                     <button class="view-button" type="button" data-view="projects" aria-pressed="false">Projects</button>
@@ -87,6 +91,61 @@ $this->disableAutoLayout();
                     <button class="view-button" type="button" data-view="account" aria-pressed="false">Account</button>
                 </nav>
             </div>
+            <?php
+            $shareViews = [
+                'share-tasks' => ['Active tasks', 'Open and in-progress tasks from the share.', ['', 'open', 'doing']],
+                'share-threads' => ['Research threads', 'Active and parked threads from the share.', ['', 'active', 'parked']],
+                'share-search' => ['Search', 'Find a task, thread or proposal by title, tag or id.', null],
+                'share-proposals' => ['Proposals', 'Machine-made changes waiting for your review. Read-only for now.', null],
+            ];
+            foreach ($shareViews as $key => [$label, $hint, $statuses]) :
+                ?>
+            <section id="<?= h($key) ?>-view" class="view-panel" aria-labelledby="<?= h($key) ?>-title" hidden>
+                <div class="surface">
+                    <div class="section-heading"><div><div class="eyebrow">From the share</div><h2 id="<?= h($key) ?>-title"><?= h($label) ?></h2></div></div>
+                    <p class="result-summary"><?= h($hint) ?></p>
+                    <?php if ($key === 'share-search') : ?>
+                    <form id="share-search-form" class="form-stack" role="search">
+                        <label for="share-search-input">Search the share</label>
+                        <input id="share-search-input" type="search" maxlength="100" autocomplete="off">
+                        <button class="button button-primary" type="submit">Find</button>
+                    </form>
+                    <?php elseif ($statuses !== null) : ?>
+                    <div class="filter-row">
+                        <label for="<?= h($key) ?>-status">Status</label>
+                        <select id="<?= h($key) ?>-status" data-share-filter="status">
+                            <?php foreach ($statuses as $status) : ?>
+                            <option value="<?= h($status) ?>"><?= h($status === '' ? 'Active' : $status) ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                        <label for="<?= h($key) ?>-tag">Tag</label>
+                        <select id="<?= h($key) ?>-tag" data-share-filter="tag"><option value="">All tags</option></select>
+                    </div>
+                    <?php endif; ?>
+                    <p class="result-summary" data-share-summary role="status" aria-live="polite"></p>
+                    <p class="result-summary" data-share-problems hidden></p>
+                    <div class="notice is-error" data-share-error hidden>
+                        <span data-share-error-text></span>
+                        <button class="button button-quiet" type="button" data-share-retry>Retry</button>
+                    </div>
+                    <ul class="record-list" data-share-list></ul>
+                    <p class="empty-copy" data-share-empty hidden></p>
+                </div>
+                <section class="surface share-detail" data-share-detail aria-label="Record detail" hidden>
+                    <div class="section-heading">
+                        <div>
+                            <div class="eyebrow" data-share-detail-meta></div>
+                            <h3 data-share-detail-title tabindex="-1"></h3>
+                        </div>
+                        <button class="button button-quiet" type="button" data-share-close>Close</button>
+                    </div>
+                    <p class="notice" data-share-detail-stale hidden>This file changed after it was indexed, so it may be out of date.</p>
+                    <ul class="tag-list" data-share-detail-tags></ul>
+                    <ul class="tag-list" data-share-detail-links aria-label="Linked records"></ul>
+                    <div class="share-body" data-share-detail-body></div>
+                </section>
+            </section>
+            <?php endforeach; ?>
             <section id="dashboard-view" class="view-panel" aria-labelledby="dashboard-title">
                 <h2 id="dashboard-title" class="visually-hidden">Today</h2>
                 <div class="count-grid">

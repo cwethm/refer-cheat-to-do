@@ -457,6 +457,15 @@ return function (RouteBuilder $routes): void {
             '/activity',
             ['controller' => 'Activity', 'action' => 'index', '_method' => 'GET'],
         );
+        $builder->connect(
+            '/share/index',
+            ['controller' => 'Share', 'action' => 'index', '_method' => 'GET'],
+        );
+        $builder->connect(
+            '/share/records/{id}',
+            ['controller' => 'Share', 'action' => 'view', '_method' => 'GET'],
+            ['pass' => ['id']],
+        );
         $builder->connect('/health', ['controller' => 'Health', 'action' => 'index', '_method' => 'GET']);
     });
 };

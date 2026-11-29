@@ -56,6 +56,18 @@ return [
             'session.use_strict_mode' => true,
         ],
     ],
+    /*
+     * Read-only share the viewer browses. `local` reads a folder (samples, tests); `webdav` reads
+     * the Nextcloud share. The app password is read from `password_file` at request time only.
+     */
+    'Share' => [
+        'source' => env('SHARE_SOURCE', 'local'),
+        'local_path' => env('SHARE_LOCAL_PATH', ROOT . '/samples/RCT-test'),
+        'webdav_base_url' => env('SHARE_WEBDAV_BASE_URL', ''),
+        'webdav_user' => env('SHARE_WEBDAV_USER', ''),
+        'webdav_root' => env('SHARE_WEBDAV_ROOT', ''),
+        'password_file' => env('SHARE_PASSWORD_FILE', ''),
+    ],
     'Accounts' => [
         // Absolute session lifetime in seconds, counted from sign-in.
         'sessionLifetime' => 12 * 3600,

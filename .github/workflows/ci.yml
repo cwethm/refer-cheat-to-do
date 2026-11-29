@@ -103,6 +103,16 @@ jobs:
       - name: Client unit tests
         run: composer ui-test
 
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Worker tests (Python)
+        run: |
+          python3 -m pip install -r worker/requirements.txt
+          cd worker && python3 -m unittest discover -s tests -t .
+
   browser:
     name: browser, accessibility and responsive
     needs: quality
