@@ -243,6 +243,15 @@ class ExtractTasksTest(LlmTestCase):
         self.assertNotIn("Call the plumber", messages[0]["content"])
         self.assertEqual(len(result.tasks), 1)
 
+    def test_invented_due_dates_are_dropped_and_stated_ones_kept(self):
+        reply = {"tasks": [
+            {"title": "Call the plumber", "due": "2023-11-14", "tags": []},
+            {"title": "Send the budget", "due": "2026-12-04", "tags": []},
+        ]}
+        stub = self.start(replies=[json.dumps(reply)])
+        result = extract_tasks(self.config(stub), "Call the plumber Tuesday. Send the budget by 2026-12-04.")
+        self.assertEqual([t.due for t in result.tasks], [None, "2026-12-04"])
+
     def test_invalid_then_valid_is_retried_once(self):
         stub = self.start(replies=["I think so", json.dumps(GOOD)])
         result = extract_tasks(self.config(stub), "a note")

@@ -84,8 +84,10 @@ LocalAI runs alone on a separate machine: 8 CPU cores, 23 GB RAM, no GPU, 551 GB
    front matter, ids, paths, status, timestamps or Markdown structure. The worker builds the task
    file from those three fields (`schema: 1`, `type: task`, `status: open`, `modified: now`) and
    then runs the same validator the reindex uses. Titles are capped at 120 characters, tags are
-   lowercased and must match the slug rule, `due` must be a real date. Any `<!-- rct:` sequence in
-   model output is escaped.
+   lowercased and must match the slug rule, `due` must be a real date. A `due` survives only when
+   the note itself contains that date written as `YYYY-MM-DD`; otherwise the worker sets it to
+   null, because a real run showed the model inventing dates (Tuesday became 2023-11-14). Any
+   `<!-- rct:` sequence in model output is escaped.
 5. **`python -m rct run --webdav`.** One bounded unit of work per invocation, guarded by the same
    kind of lock as `poll` (a second run while one is working prints `busy`, exit 0):
    1. List `inbox/`. For each note (name, ETag), derive the idempotency key
