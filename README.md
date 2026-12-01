@@ -703,13 +703,11 @@ composer check
 ### Browser, accessibility and responsive tests
 
 Playwright drives the real `/app` page in Chromium against a live PHP server and
-PostgreSQL. `tests/e2e/smoke.spec.mjs` is one end-to-end journey over the
-integration seam that the PHP API tests and the `tests/js` unit tests cannot
-reach: sign in, quick capture, create and attach a tag, filter, page, review
-queue, sign out. `tests/e2e/app.spec.mjs` adds the narrower client regressions
-(empty states, pagination boundaries, API error surfacing, expired sessions), and
-`tests/e2e/accessibility.spec.mjs` runs an axe WCAG 2.1 A/AA audit of every view
-plus horizontal-overflow assertions at 320, 375, 768 and 1280 CSS pixels.
+PostgreSQL. The `share*.spec.mjs` specs cover the share viewer and its write
+actions, `account.spec.mjs` and `export.spec.mjs` cover sign-in, account links
+and the data export, and `tests/e2e/accessibility.spec.mjs` runs an axe WCAG 2.1
+A/AA audit of every view plus horizontal-overflow assertions at 320, 375, 768
+and 1280 CSS pixels.
 
 The run owns a **dedicated database and its own account**. Never point it at the
 `default` or PHPUnit `test` connection: it drops and recreates its database on

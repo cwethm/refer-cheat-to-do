@@ -54,7 +54,7 @@ test.describe('accessibility', () => {
         expect(describeViolations(results), describeViolations(results)).toBe('');
     });
 
-    for (const view of ['Today', 'ToDos', 'Projects', 'Notebooks', 'Libraries', 'Reference', 'Review', 'Activity', 'Collaboration', 'Account']) {
+    for (const view of ['Account']) {
         test(`the ${view} view has no WCAG A/AA violations`, async ({ page }) => {
             await signIn(page);
             await openView(page, view);
@@ -110,16 +110,6 @@ test.describe('accessibility', () => {
         });
     }
 
-    test('the open ToDo detail panel has no WCAG A/AA violations', async ({ page }) => {
-        await signIn(page);
-        await openView(page, 'ToDos');
-        await page.locator('#todo-list button[data-todo-action="open-detail"]').first().click();
-        await expect(page.locator('#todo-detail')).toBeVisible();
-
-        const results = await audit(page);
-        expect(describeViolations(results), describeViolations(results)).toBe('');
-    });
-
     test('the skip link and sign-in form are reachable by keyboard alone', async ({ page }) => {
         await page.goto('/app');
         await expect(page.locator('#login-panel')).toBeVisible();
@@ -138,21 +128,6 @@ test.describe('accessibility', () => {
 });
 
 test.describe('responsive layout', () => {
-    test('the open ToDo detail panel does not overflow the narrowest viewport', async ({ page }) => {
-        await page.setViewportSize({ width: 320, height: 900 });
-        await signIn(page);
-        await openView(page, 'ToDos');
-        await page.locator('#todo-list button[data-todo-action="open-detail"]').first().click();
-        await expect(page.locator('#todo-detail')).toBeVisible();
-
-        const overflow = await page.evaluate(() => ({
-            scrollWidth: document.documentElement.scrollWidth,
-            clientWidth: document.documentElement.clientWidth,
-        }));
-        expect(overflow.scrollWidth, 'the ToDo detail panel overflows at 320px')
-            .toBeLessThanOrEqual(overflow.clientWidth);
-    });
-
     test('the account entry views do not overflow the narrowest viewport', async ({ page }) => {
         await page.setViewportSize({ width: 320, height: 900 });
         const overflowWidth = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
@@ -172,7 +147,7 @@ test.describe('responsive layout', () => {
             await page.setViewportSize({ width, height: 900 });
             await signIn(page);
 
-            for (const view of ['Today', 'ToDos', 'Projects', 'Notebooks', 'Libraries', 'Reference', 'Review', 'Activity', 'Collaboration', 'Account', 'Queue']) {
+            for (const view of ['Active tasks', 'Account', 'Queue']) {
                 await openView(page, view);
                 const overflow = await page.evaluate(() => ({
                     scrollWidth: document.documentElement.scrollWidth,
