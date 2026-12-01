@@ -74,7 +74,7 @@ and retries once if the reply is invalid.
 | `RCT_LLM_URL` | required | LocalAI base URL, `https` (plain `http` only for localhost) |
 | `RCT_LLM_MODEL` | required | model id as listed by `/v1/models` |
 | `RCT_LLM_KEY_FILE` | none | file holding an API key (`chmod 600`); omit while the server is open |
-| `RCT_LLM_TIMEOUT` | `1800` | seconds to wait for a reply (a CPU-only 27B model is slow) |
+| `RCT_LLM_TIMEOUT` | `600` | seconds to wait for a reply (a CPU-only model is slow) |
 | `RCT_LLM_MAX_TOKENS` | `400` | reply length cap for `extract` |
 | `RCT_LLM_ANSWER_TOKENS` | `600` | reply length cap for a thread prompt answer (`run`) |
 | `RCT_LLM_MAX_NOTE_BYTES` | `4096` | a longer note is refused, never truncated |
@@ -82,7 +82,7 @@ and retries once if the reply is invalid.
 
 Exit codes: `0` ok, `1` note refused or reply invalid twice, `2` config or unreadable file, `3`
 LocalAI unreachable, slow or refusing. `bin/rct-extract.sh NOTE.md` runs it with the settings from
-`/etc/rct/env`. Setup on the Huginn host and the model comparison: `docs/huginn-setup.md`
+`/etc/rct/env`. Setup on the Huginn host and checking the model: `docs/huginn-setup.md`
 section 10.
 
 ## Job lanes (`act`, `run`, `apply`, `reject`)

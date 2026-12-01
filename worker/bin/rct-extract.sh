@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Dry run of the LocalAI task extraction on one note (see docs/huginn-setup.md, model comparison).
+# Dry run of the LocalAI task extraction on one note (see docs/huginn-setup.md, checking the model).
 # Usage: rct-extract.sh NOTE.md. Settings come from the trusted env file. Writes nothing.
 set -euo pipefail
 

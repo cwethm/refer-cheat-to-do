@@ -3,7 +3,7 @@
 ## Status
 
 Approved. In progress: the `extract` dry run (item 1 below) is built; `run`, `apply` and `reject`
-follow after the model comparison. Follows `development-slice-protocol.md`. Governed by
+follow now that the model is chosen. The bake-off is cancelled: `qwen3.8-27b-jumbo-fusion-q4` does not run on the server, so the working model is `qwen3-vl-8b-instruct`. Follows `development-slice-protocol.md`. Governed by
 `docs/plan-nextcloud-huginn.md` (Phase 5) and `docs/schema-1.md` (proposed; amendments in 5.7).
 Single user for now. Builds on W1 (worker, `Share`), H1 (Huginn, lock and exit-code conventions).
 
@@ -34,20 +34,14 @@ chosen, on evidence, not by guessing.
 LocalAI runs alone on a separate machine: 8 CPU cores, 23 GB RAM, no GPU, 551 GB free disk
 (reported by the owner). Consequences that shape the design:
 
-- **The model being tried is `qwen3.8-27b-jumbo-fusion-q4`.** Qwen3.8-27B is a *dense* 27B model
-  (no mixture-of-experts shortcut), so every generated token reads the whole model from memory.
-  "jumbo-fusion" appears to be a custom variant; the contract does not assume anything about it
-  beyond its name, and the bake-off measures it.
-- **It fits, tightly, and it will be slow.** A 27B model at Q4 is roughly 16 to 17 GB, against
-  22 GB available, so there is little spare RAM for anything else on that machine, and swapping
-  would make it unusable. On 8 CPU cores with no GPU, an unmeasured expectation is on the order of
-  1 to 2 tokens/s for output and a few to a few tens of tokens/s to read the prompt. That means
-  **several minutes per note** (for example, a 1,000-token note plus a 300-token answer is
-  about 5 minutes). **These are estimates; the `extract` dry run (5.4.1) measures the real
-  numbers**, and the bake-off compares this model against a smaller one (5.6).
+- **The working model is `qwen3-vl-8b-instruct`.** A 27B model (`qwen3.8-27b-jumbo-fusion-q4`) was
+  considered but does not run on this server, so the model bake-off was cancelled.
+- **Expect it to be slow.** On 8 CPU cores with no GPU, even an 8B model at Q4 generates only a few
+  tokens/s, so a note can take a minute or more. **These are estimates; the `extract` dry run
+  (5.4.1) measures the real numbers.**
 - RAM is the tight limit for this model and **time per note is the working limit.** The model is
   chosen for the best result that is still tolerable in the background. Extraction of a few task
-  titles is a small job that smaller models often do well, so the 27B has to earn its cost.
+  titles is a small job that smaller models often do well.
 - Qwen3-family models can emit long hidden "thinking" text before the answer. On this hardware
   that could cost minutes. Thinking is turned off for this job (the request or the model's
   template setting, whichever LocalAI honours for this model), and output is capped. The dry run
@@ -62,15 +56,15 @@ LocalAI runs alone on a separate machine: 8 CPU cores, 23 GB RAM, no GPU, 551 GB
 1. **`python -m rct extract --file NOTE.md` (dry run).** Sends one local file to LocalAI, prints
    the validated task candidates and the timing (seconds, tokens and tokens/s per attempt; the
    request is not streamed, so time to first output is not measured). It writes nothing to
-   Nextcloud. `bin/rct-extract.sh NOTE.md` runs it with the env file. This is the model bake-off
+   Nextcloud. `bin/rct-extract.sh NOTE.md` runs it with the env file. This is the model check
    tool: the owner runs about 10
-   real notes through each candidate model and compares quality and speed. It ships first and can
+   real notes through the model and checks quality and speed. It ships first and can
    be used before the rest exists. Built: `RCT_LLM_JSON_MODE=off` is the escape hatch for a backend
    that rejects `response_format`; a reply may be wrapped in a code fence; more than 10 tasks, more
    than 5 tags per task, an unknown field or a bad date makes the reply invalid (retried once).
 2. **LocalAI client.** One OpenAI-compatible `POST /v1/chat/completions` request, settings in the
    env file: `RCT_LLM_URL`, `RCT_LLM_MODEL`, optional `RCT_LLM_KEY_FILE` (mode 600),
-   `RCT_LLM_TIMEOUT` (default 1800 s, sized for a 27B model on CPU), `RCT_LLM_MAX_TOKENS`
+   `RCT_LLM_TIMEOUT` (default 600 s, sized for an 8B model on CPU), `RCT_LLM_MAX_TOKENS`
    (default 400, enough for 10 short tasks). The request asks for JSON constrained to the schema
    below (LocalAI's JSON or grammar support, whichever the chosen backend honours) and for
    thinking to be off. The worker **validates the reply itself** whatever the server promised,
@@ -116,7 +110,7 @@ LocalAI runs alone on a separate machine: 8 CPU cores, 23 GB RAM, no GPU, 551 GB
    once with `busy`. The setup doc records what to check (that `poll` still runs on time while a
    model call is in progress) and, if it does not, to lengthen the `run` interval.
 8. **Docs.** README and `docs/huginn-setup.md` gain the LocalAI settings, the extra agent, the
-   model bake-off procedure, and how to accept or reject from the host.
+   model check procedure, and how to accept or reject from the host.
 
 ## 5.5 Excluded scope
 
@@ -135,19 +129,12 @@ LocalAI runs alone on a separate machine: 8 CPU cores, 23 GB RAM, no GPU, 551 GB
 - A LocalAI instance reachable over HTTPS from the automation host (it is a separate machine).
   The endpoint **must require an API key** if it is reachable from the internet; an open inference
   endpoint is an invitation to misuse. The key is stored in a mode-600 file, never in Huginn.
-- About 10 real inbox-style notes from the owner for the bake-off (no third-party sensitive
+- About 10 real inbox-style notes from the owner to check the model (no third-party sensitive
   content: they go to a local model only, but they will also be committed nowhere).
-- A model chosen from the bake-off, between the two the owner has found, both at Q4:
-  - `qwen3.8-27b-jumbo-fusion-q4` (large, slowest).
-  - `qwen3-vl-8b-instruct` (about 8B, roughly a third of the size, so expected to be
-    several times faster). It is a vision-language model, but the vision part is unused: L1
-    sends text only. Use the **Instruct** build, not a Thinking one, so there is no hidden
-    reasoning text to pay for.
-  - Optional third: a 3B to 4B instruct model, only if both of the above are too slow.
-
-  If the 27B takes more than a few minutes per note, or its answers are no better than the 8B's
-  on the same notes, use the 8B. The setting is one env variable, so swapping is a one-line
-  change.
+- The model: `qwen3-vl-8b-instruct` at Q4. It is a vision-language model, but the vision part is
+  unused: L1 sends text only. Use the **Instruct** build, not a Thinking one, so there is no hidden
+  reasoning text to pay for. If it is too slow, a 3B to 4B instruct model is the fallback. The
+  setting is one env variable, so swapping is a one-line change.
 
 ## 5.7 Data changes
 
@@ -218,7 +205,7 @@ calls a real model.
   and `poll` never creates a job.
 - Wrapper: `rct-run.sh` mirrors the `rct-poll.sh` env-file safety tests.
 
-Manual (owner, on the real share and LocalAI): the bake-off on ~10 notes; a note produces
+Manual (owner, on the real share and LocalAI): `extract` on ~10 notes; a note produces
 proposals visible in the viewer; accept one, reject one; an edited note is re-proposed; stop
 LocalAI and check one digest email within the hour.
 
@@ -232,7 +219,7 @@ files the owner can edit or delete. Reverting the code leaves the share valid fo
 
 - A note dropped in `inbox/` yields reviewable proposals with no manual server step, and `apply`
   turns one into a valid task that the next poll indexes and the viewer shows.
-- The model, its settings, and the measured time per note are recorded from the bake-off.
+- The model, its settings, and the measured time per note are recorded from the `extract` runs.
 - An idle interval costs one `PROPFIND` of `inbox/` and `jobs/` and no model call.
 - A model failure never loses a note or creates a duplicate proposal.
 - All suites pass in CI.
@@ -247,10 +234,9 @@ files the owner can edit or delete. Reverting the code leaves the share valid fo
 3. **One note, one job, one invocation.** Simple, predictable load for a CPU-only machine.
 4. **Local only.** Remote providers and the spend cap arrive with `escalate`, later.
 
-5. **Bake-off between `qwen3.8-27b-jumbo-fusion-q4` and `qwen3-vl-8b-instruct`** (the owner's
-   choices), judged on measured seconds per note and answer quality on the same notes, not on
-   size. Recommendation: expect the 8B to be the working model and the 27B to be kept only if
-   it is clearly better.
+5. **Bake-off cancelled (owner decision).** `qwen3.8-27b-jumbo-fusion-q4` does not run on the
+   server, so `qwen3-vl-8b-instruct` is the working model. The `extract` dry run still measures
+   its seconds per note and answer quality.
 
 ### Answered by the owner
 
@@ -260,4 +246,4 @@ files the owner can edit or delete. Reverting the code leaves the share valid fo
 
 ### Open for the owner
 
-- Roughly 10 real notes to use for the bake-off.
+- Roughly 10 real notes to run through `extract`.
