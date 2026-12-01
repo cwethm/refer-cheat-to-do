@@ -54,7 +54,7 @@ test.describe('accessibility', () => {
         expect(describeViolations(results), describeViolations(results)).toBe('');
     });
 
-    for (const view of ['Today', 'ToDos', 'Projects', 'Notebooks', 'Libraries', 'Reference', 'Review', 'Activity', 'Collaboration', 'Account']) {
+    for (const view of ['Account']) {
         test(`the ${view} view has no WCAG A/AA violations`, async ({ page }) => {
             await signIn(page);
             await openView(page, view);
@@ -172,7 +172,7 @@ test.describe('responsive layout', () => {
             await page.setViewportSize({ width, height: 900 });
             await signIn(page);
 
-            for (const view of ['Today', 'ToDos', 'Projects', 'Notebooks', 'Libraries', 'Reference', 'Review', 'Activity', 'Collaboration', 'Account', 'Queue']) {
+            for (const view of ['Active tasks', 'Account', 'Queue']) {
                 await openView(page, view);
                 const overflow = await page.evaluate(() => ({
                     scrollWidth: document.documentElement.scrollWidth,

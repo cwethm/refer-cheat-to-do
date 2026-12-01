@@ -690,7 +690,7 @@ const state = {
     page: 1,
     total: 0,
     tags: [],
-    view: 'dashboard',
+    view: 'share-tasks',
     filters: { query: '', status: '', tagId: '' },
     // The ToDos currently listed, so the parent and related pickers can offer them by name
     // instead of asking a person to type an id.
@@ -775,7 +775,7 @@ function showLogin(message = '', isError = false) {
     for (const id of ACCOUNT_FORMS) {
         byId(id).reset();
     }
-    state.view = 'dashboard';
+    state.view = 'share-tasks';
     state.collaboration = { resource: null, inbox: [], outbox: [] };
     byId('collaboration-resource-form').reset();
     byId('capability-grant-form').reset();
@@ -789,12 +789,12 @@ function showLogin(message = '', isError = false) {
     resetReferenceView();
     resetTimelineView();
     for (const button of document.querySelectorAll('[data-view]')) {
-        const current = button.dataset.view === 'dashboard';
+        const current = button.dataset.view === 'share-tasks';
         button.classList.toggle('is-current', current);
         button.setAttribute('aria-pressed', String(current));
     }
-    for (const name of ['dashboard', 'inbox', 'projects', 'notebooks', 'libraries', 'reference', 'records', 'review', 'activity', 'collaboration', 'account']) {
-        byId(`${name}-view`).hidden = name !== 'dashboard';
+    for (const name of Object.keys(VIEW_LOADERS)) {
+        byId(`${name}-view`).hidden = name !== 'share-tasks';
     }
     byId('workspace').hidden = true;
     byId('account-actions').hidden = true;
@@ -2761,7 +2761,7 @@ async function initializeWorkspace(email, userId) {
     state.userId = isValidId(userId) ? Number(userId) : null;
     showWorkspace(email);
     try {
-        await Promise.all([loadDashboard(), loadTags(), loadSectionOptions()]);
+        await Promise.all([selectView('share-tasks'), loadTags(), loadSectionOptions()]);
     } catch (error) {
         displayError(error);
     }

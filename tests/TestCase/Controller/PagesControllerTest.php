@@ -41,7 +41,10 @@ class PagesControllerTest extends TestCase
         $this->assertResponseContains('id="todo-result-form"');
         $this->assertResponseContains('id="todo-lifecycle-actions"');
         $this->assertResponseContains('id="activity-list"');
-        $this->assertResponseContains('data-view="activity"');
+        $this->assertResponseContains('data-view="share-tasks"');
+        $this->assertResponseContains('data-view="account"');
+        $this->assertResponseNotContains('data-view="projects"');
+        $this->assertResponseNotContains('book.cakephp.org');
         $this->assertResponseContains('src="/js/app.mjs?');
         $this->assertResponseContains('href="/css/app.css?');
     }

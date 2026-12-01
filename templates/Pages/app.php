@@ -74,21 +74,11 @@ $this->disableAutoLayout();
                     <h1>Make room for what matters.</h1>
                 </div>
                 <nav class="view-nav" aria-label="Workspace views">
-                    <button class="view-button" type="button" data-view="share-tasks" aria-pressed="false">Active tasks</button>
+                    <button class="view-button is-current" type="button" data-view="share-tasks" aria-pressed="true">Active tasks</button>
                     <button class="view-button" type="button" data-view="share-threads" aria-pressed="false">Research threads</button>
                     <button class="view-button" type="button" data-view="share-search" aria-pressed="false">Search</button>
                     <button class="view-button" type="button" data-view="share-proposals" aria-pressed="false">Proposals</button>
                     <button class="view-button" type="button" data-view="share-queue" aria-pressed="false">Queue</button>
-                    <button class="view-button is-current" type="button" data-view="dashboard" aria-pressed="true">Today</button>
-                    <button class="view-button" type="button" data-view="inbox" aria-pressed="false">ToDos</button>
-                    <button class="view-button" type="button" data-view="projects" aria-pressed="false">Projects</button>
-                    <button class="view-button" type="button" data-view="notebooks" aria-pressed="false">Notebooks</button>
-                    <button class="view-button" type="button" data-view="libraries" aria-pressed="false">Libraries</button>
-                    <button class="view-button" type="button" data-view="reference" aria-pressed="false">Reference</button>
-                    <button class="view-button" type="button" data-view="records" aria-pressed="false">Records</button>
-                    <button class="view-button" type="button" data-view="review" aria-pressed="false">Review</button>
-                    <button class="view-button" type="button" data-view="activity" aria-pressed="false">Activity</button>
-                    <button class="view-button" type="button" data-view="collaboration" aria-pressed="false">Collaboration</button>
                     <button class="view-button" type="button" data-view="account" aria-pressed="false">Account</button>
                 </nav>
             </div>
