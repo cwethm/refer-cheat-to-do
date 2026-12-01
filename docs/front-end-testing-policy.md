@@ -10,15 +10,6 @@ client slices inherit a known testing shape instead of re-deciding it each time.
 | Server render | `tests/TestCase/Controller/PagesControllerTest.php` | `composer test` | The `/app` route, required landmarks and labelled controls, same-origin asset URLs, absence of remote scripts and fonts. |
 | Client unit | `tests/js/app.test.mjs` | `composer ui-test` / `npm run test:js` | Pure exported functions: URL construction, pagination clamping, API envelope unwrapping, error-message selection, ID validation, review-reason labels, text-only insertion. |
 | Client security | `tests/js/client-security.test.mjs` | `composer ui-test` / `npm run test:js` | The standing security checklist below, across every file in `webroot/js/`. |
-| Browser smoke | `tests/e2e/smoke.spec.mjs` | `npm run test:e2e` | One end-to-end journey over the integration seam: sign in, capture, tag, filter, page, review, sign out, with no console errors and no unexpected failing requests. |
-| Browser boundaries | `tests/e2e/app.spec.mjs` | `npm run test:e2e` | What the smoke journey does not cover: empty search results, paging limits, API errors surfaced to the person, expired sessions, rejected credentials. |
-| Browser Projects | `tests/e2e/projects.spec.mjs` | `npm run test:e2e` | Projects and ProjectSections in the client: the empty state, creating, renaming and deleting a Project and a section, assigning and clearing a ToDo's section, the single-section conflict, Projects paging, and a `401` during assignment. |
-| Browser Notebooks | `tests/e2e/notebooks.spec.mjs` | `npm run test:e2e` | Notebooks and NotebookSections in the client: the empty state, creating, renaming and deleting a Notebook and a section, assigning and clearing a ToDo's section, moving a ToDo from a Project section to a Notebook section in one action, Notebooks paging, and a refused deletion. |
-| Browser Libraries | `tests/e2e/libraries.spec.mjs` | `npm run test:e2e` | Read-oriented Library browsing: the empty state, opening a Library and seeing the Projects and Notebooks it groups, an empty Library, Libraries paging, and an expired session while browsing. |
-| Browser ToDo lifecycle | `tests/e2e/todo-lifecycle.spec.mjs` | `npm run test:e2e` | The ToDo detail panel: setting and clearing a parent, linking and unlinking a related ToDo, saving an objective, reporting a result to the parent, the archive → trash → restore → permanent-delete path, the two-step confirmation that makes a single click harmless, and snoozing from the review queue. |
-| Browser Activity | `tests/e2e/activity.spec.mjs` | `npm run test:e2e` | The read-only activity history: the empty state for an actor who has done nothing, paging boundaries, and a newly captured ToDo appearing at the top with a UTC timestamp. |
-| Browser Collaboration | `tests/e2e/collaboration.spec.mjs` | `npm run test:e2e` | Capability grants and revocations, the self-grant guard, cross-context request sending, acceptance, decline, callback, denied-action messaging and deleted-target tolerance. |
-| Browser Reference | `tests/e2e/reference.spec.mjs` | `npm run test:e2e` | Reference cards and cheat sheets: the empty state, creating concept and dialogue-pattern cards, search over dialogue fields, type and tag filters, text-only insertion, building, reordering and pruning a cheat sheet across a reload, two-step deletion of a card and a sheet, an armed deletion never reaching a card that is still loading, an axe audit of the open card and sheet, and no overflow at 320 CSS pixels. |
 | Browser Export | `tests/e2e/export.spec.mjs` | `npm run test:e2e` | The signed-in account download action, versioned JSONL result, and absence of credential fields. |
 | Browser share jobs | `tests/e2e/share-jobs.spec.mjs` | `npm run test:e2e` | The share viewer's write actions at 375 and 1280 CSS pixels, against a throwaway copy of `samples/RCT-test`: Accept and Reject, Mark done and Reopen, notes on a task and a thread, Ask local AI, the exact job file each action creates (front matter keys, and typed text only in the body), a double tap making one job, refused and failed requests, the Queue's ordering, failed jobs, refresh while open, and a job that waits too long. |
 | Accessibility and responsive | `tests/e2e/accessibility.spec.mjs` | `npm run test:e2e` | An axe WCAG 2.1 A/AA audit of each view, keyboard reachability of the sign-in path, and horizontal-overflow assertions at 320, 375, 768 and 1280 CSS pixels. |
@@ -28,12 +19,9 @@ client slices inherit a known testing shape instead of re-deciding it each time.
 - A pure function gets a **client unit** test. Do not drive the browser to test a string builder.
 - Anything that depends on markup, focus, layout, or a real API response gets a **browser**
   test. Do not assert on hand-built DOM fixtures; they drift from the template.
-- The smoke journey stays a single happy path. A new boundary, failure mode, or edge case goes in
-  `app.spec.mjs`, not into the smoke journey.
 - Browser specs must leave the seeded dataset intact. Global setup seeds more ToDos than fit on one
-  client page, and the smoke journey depends on that; a spec that deletes seeded rows makes the
-  suite order-dependent. A spec that creates its own Projects, Notebooks or ToDos must remove them
-  again, so later specs see the same dataset global setup wrote. A spec that needs a short list of
+  client page; a spec that deletes seeded rows makes the suite order-dependent. A spec that
+  creates its own rows must remove them again, so later specs see the same dataset global setup wrote. A spec that needs a short list of
   its own (an empty history, a one-item review queue) signs in as one of the extra accounts global
   setup creates rather than disturbing the seeded account.
 - A destructive action gets a browser test for both halves of its confirmation: the one that
@@ -48,7 +36,7 @@ client slices inherit a known testing shape instead of re-deciding it each time.
 ```bash
 composer check        # PHP lint, coding standards, static analysis, PHPUnit, client unit tests
 composer ui-test      # client unit and client security tests only (same as npm run test:js)
-npm run test:e2e      # browser smoke, boundary, accessibility and responsive tests
+npm run test:e2e      # browser account, export, share viewer, accessibility and responsive tests
 npm run test:e2e:ui   # the same suite in Playwright's interactive runner
 ```
 

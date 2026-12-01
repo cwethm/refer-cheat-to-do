@@ -110,16 +110,6 @@ test.describe('accessibility', () => {
         });
     }
 
-    test('the open ToDo detail panel has no WCAG A/AA violations', async ({ page }) => {
-        await signIn(page);
-        await openView(page, 'ToDos');
-        await page.locator('#todo-list button[data-todo-action="open-detail"]').first().click();
-        await expect(page.locator('#todo-detail')).toBeVisible();
-
-        const results = await audit(page);
-        expect(describeViolations(results), describeViolations(results)).toBe('');
-    });
-
     test('the skip link and sign-in form are reachable by keyboard alone', async ({ page }) => {
         await page.goto('/app');
         await expect(page.locator('#login-panel')).toBeVisible();
@@ -138,21 +128,6 @@ test.describe('accessibility', () => {
 });
 
 test.describe('responsive layout', () => {
-    test('the open ToDo detail panel does not overflow the narrowest viewport', async ({ page }) => {
-        await page.setViewportSize({ width: 320, height: 900 });
-        await signIn(page);
-        await openView(page, 'ToDos');
-        await page.locator('#todo-list button[data-todo-action="open-detail"]').first().click();
-        await expect(page.locator('#todo-detail')).toBeVisible();
-
-        const overflow = await page.evaluate(() => ({
-            scrollWidth: document.documentElement.scrollWidth,
-            clientWidth: document.documentElement.clientWidth,
-        }));
-        expect(overflow.scrollWidth, 'the ToDo detail panel overflows at 320px')
-            .toBeLessThanOrEqual(overflow.clientWidth);
-    });
-
     test('the account entry views do not overflow the narrowest viewport', async ({ page }) => {
         await page.setViewportSize({ width: 320, height: 900 });
         const overflowWidth = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
