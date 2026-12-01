@@ -72,7 +72,7 @@ with one command, so the unknowns below are settled by running them, and later s
 - A required CI job. See Decisions.
 - No worker behaviour change. If the sandbox finds a bug, the fix is its own commit with its own
   unit test.
-- Real model quality and speed. A tiny model proves the protocol, not the bake-off.
+- Real model quality and speed. A tiny model proves the protocol, not real quality or speed.
 
 ## 5.6 Dependencies
 
@@ -200,7 +200,7 @@ The sandbox cannot settle these; they stay with the owner on the real host:
   the poll expects needs a browser session. A `PUT` is a close stand-in, not proof. One manual check
   remains (edit a task in Text, wait one poll, see it in the viewer).
 - **YunoHost specifics**: the `/nextcloud` subpath, its reverse proxy, SSO and app passwords.
-- **Real model quality and speed** on the CPU-only machine. That is the bake-off.
+- **Real model quality and speed** on the CPU-only machine. That is checked by running `extract` on real notes.
 - **Version drift.** The sandbox pins versions; the host runs whatever YunoHost installed.
 - **Concurrent edits inside one second.** Nextcloud itself cannot tell them apart (finding 1), so the
   sandbox can record the behaviour but no worker change can close it.

@@ -27,7 +27,11 @@ SYSTEM_PROMPT = (
     f"Titles are short imperative phrases of at most {MAX_TITLE} characters. Use null for due unless "
     "the note itself contains a date written as YYYY-MM-DD, and then copy it exactly; never work "
     "out a date from words such as Tuesday or next week. Tags are optional lowercase single words. "
-    f"Return at most {MAX_TASKS} tasks, and an empty list when the note has no action items."
+    "Any line that says something should be checked, looked into, remembered, bought, fixed or done "
+    "is an action item, even when it is short and informal. "
+    'Example: the note "check if backups run" gives {"tasks":[{"title":"Check if backups run",'
+    '"due":null,"tags":[]}]}. '
+    f"Return at most {MAX_TASKS} tasks, and an empty list only when the note has no action items."
 )
 
 

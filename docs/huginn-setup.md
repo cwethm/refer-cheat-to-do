@@ -347,7 +347,7 @@ so it is safe to try on real notes. This section needs this slice merged and pul
 4. Read the output: the numbered tasks, then one `attempt` line with seconds, tokens and
    tokens per second. `attempt 2` means the first reply was invalid and was retried.
 5. To try another model, change `RCT_LLM_MODEL` in `/etc/rct/env` and repeat on the same notes.
-   For about 10 notes per model, write down: seconds per note, tasks missed, tasks invented, and
+   For about 10 notes, write down: seconds per note, tasks missed, tasks invented, and
    whether the first reply was valid. A model that takes minutes per note is fine for a background
    inbox but not for anything you wait on.
 

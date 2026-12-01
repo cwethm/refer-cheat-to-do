@@ -184,9 +184,8 @@ auditable, and means no extra network service to secure. The worker is a CLI onl
 
 ## Remaining open questions
 
-- Which LocalAI model to keep. The owner is trying `qwen3.8-27b-jumbo-fusion-q4` on a CPU-only
-  machine (8 cores, 23 GB RAM, no GPU). It will be compared with a smaller model by the L1 bake-off
-  (`docs/slices/localai-1-inbox-task-proposals.md`) on measured time per note and answer quality.
+- ~~Which LocalAI model to keep.~~ Decided: `qwen3-vl-8b-instruct`. The bake-off is cancelled because
+  `qwen3.8-27b-jumbo-fusion-q4` does not run on the server (CPU-only, 8 cores, 23 GB RAM, no GPU).
 - Freezing schema 1 happens after Phase 1 sample files and viewer validate it.
 
 ## What happens to the old roadmap

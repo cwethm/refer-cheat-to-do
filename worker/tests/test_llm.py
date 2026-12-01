@@ -100,7 +100,7 @@ class ConfigTest(LlmTestCase):
     def test_defaults_and_endpoint(self):
         config = llm_from_env({"RCT_LLM_URL": "http://127.0.0.1:9/v1/", "RCT_LLM_MODEL": "m"})
         self.assertEqual(config.endpoint, "http://127.0.0.1:9/v1/chat/completions")
-        self.assertEqual((config.timeout, config.max_tokens, config.max_note_bytes), (1800, 400, 4096))
+        self.assertEqual((config.timeout, config.max_tokens, config.max_note_bytes), (600, 400, 4096))
         self.assertIsNone(config.key)
 
     def test_missing_settings(self):

@@ -104,7 +104,7 @@ def _timing(number: int, reply) -> str:
 
 
 def _extract(note_file: Path) -> int:
-    """Dry run for the model bake-off: nothing is written anywhere."""
+    """Dry run to check the model: nothing is written anywhere."""
     try:
         config = llm_from_env()
     except ConfigError as error:
