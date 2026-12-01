@@ -2,8 +2,8 @@
 
 ## Status
 
-Approved. In progress: the `extract` dry run (item 1 below) is built; `run`, `apply` and `reject`
-follow now that the model is chosen. The bake-off is cancelled: `qwen3.8-27b-jumbo-fusion-q4` does not run on the server, so the working model is `qwen3-vl-8b-instruct`. Follows `development-slice-protocol.md`. Governed by
+Complete. `extract`, `run`, `apply` and `reject` are built, and the inbox-to-proposal run was checked on the
+automation host. The bake-off is cancelled: `qwen3.8-27b-jumbo-fusion-q4` does not run on the server, so the working model is `qwen3-vl-8b-instruct`. Follows `development-slice-protocol.md`. Governed by
 `docs/plan-nextcloud-huginn.md` (Phase 5) and `docs/schema-1.md` (proposed; amendments in 5.7).
 Single user for now. Builds on W1 (worker, `Share`), H1 (Huginn, lock and exit-code conventions).
 
